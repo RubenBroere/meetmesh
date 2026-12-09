@@ -1,0 +1,63 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    shm_size: "512mb"
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meetmesh};Username=${POSTGRES_USER:-meetmesh};Password=${POSTGRES_PASSWORD:-meetmesh}
+      MeetMesh__PublicBaseUrl: ${MeetMesh__PublicBaseUrl:-http://localhost:8080}
+      MeetMesh__UseMockProviders: ${MeetMesh__UseMockProviders:-true}
+      MeetMesh__MaxConcurrentBrowserJobs: ${MeetMesh__MaxConcurrentBrowserJobs:-2}
+      Keycloak__Authority: ${Keycloak__Authority:-http://localhost:8081/realms/meetmesh}
+      Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-http://keycloak:8080/realms/meetmesh/.well-known/openid-configuration}
+      Keycloak__ClientId: ${Keycloak__ClientId:-meetmesh-api}
+      Keycloak__ClientSecret: ${Keycloak__ClientSecret:-meetmesh-dev-secret}
+      Keycloak__AdminRole: ${Keycloak__AdminRole:-meetmesh-admin}
+      Keycloak__RequireHttpsMetadata: ${Keycloak__RequireHttpsMetadata:-false}
+      Google__ClientId: ${Google__ClientId:-}
+      Google__ClientSecret: ${Google__ClientSecret:-}
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-meetmesh}
+      POSTGRES_USER: ${POSTGRES_USER:-meetmesh}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-meetmesh}
+    ports:
+      - "5432:5432"
+    volumes:
+      - meetmesh-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-meetmesh} -d ${POSTGRES_DB:-meetmesh}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.1
+    restart: unless-stopped
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8081
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+    ports:
+      - "8081:8080"
+    volumes:
+      - ./keycloak/meetmesh-realm.json:/opt/keycloak/data/import/meetmesh-realm.json:ro
+
+volumes:
+  meetmesh-pgdata:

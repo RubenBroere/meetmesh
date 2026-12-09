@@ -1,0 +1,28 @@
+# .NET
+bin/
+obj/
+*.user
+*.suo
+*.cache
+.vs/
+TestResults/
+*.trx
+*.coverage
+
+# Node / Vite
+node_modules/
+dist/
+.vite/
+*.local
+src/MeetMesh.Api/wwwroot/
+
+# Environment & Secrets
+.env
+appsettings.Local.json
+appsettings.Development.Local.json
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+*.swp
+.idea/

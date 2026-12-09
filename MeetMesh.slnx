@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MeetMesh.Core/MeetMesh.Core.csproj" />
+    <Project Path="src/MeetMesh.SyncWorker/MeetMesh.SyncWorker.csproj" />
+    <Project Path="src/MeetMesh.Api/MeetMesh.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MeetMesh.Core.Tests/MeetMesh.Core.Tests.csproj" />
+    <Project Path="tests/MeetMesh.Api.Tests/MeetMesh.Api.Tests.csproj" />
+  </Folder>
+</Solution>

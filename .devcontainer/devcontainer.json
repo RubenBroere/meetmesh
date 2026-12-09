@@ -1,0 +1,24 @@
+{
+  "name": "MeetMesh (.NET 10 + Postgres 17 + Keycloak + Playwright)",
+  "dockerComposeFile": "docker-compose.yml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/meetmesh",
+  "forwardPorts": [5000, 5173, 8081, 5432],
+  "portsAttributes": {
+    "5000": { "label": "MeetMesh API" },
+    "5173": { "label": "MeetMesh Web (Vite)" },
+    "8081": { "label": "Keycloak Dev Console" },
+    "5432": { "label": "PostgreSQL 17" }
+  },
+  "postCreateCommand": "dotnet restore && cd src/MeetMesh.Web && npm install",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-dotnettools.csdevkit",
+        "bradlc.vscode-tailwindcss",
+        "dbaeumer.vscode-eslint",
+        "ms-playwright.playwright"
+      ]
+    }
+  }
+}

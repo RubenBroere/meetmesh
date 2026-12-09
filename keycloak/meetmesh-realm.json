@@ -1,0 +1,99 @@
+{
+  "id": "meetmesh",
+  "realm": "meetmesh",
+  "displayName": "MeetMesh",
+  "enabled": true,
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {
+        "name": "meetmesh-admin",
+        "description": "Administrator access to Hangfire dashboard and system jobs"
+      },
+      {
+        "name": "meetmesh-user",
+        "description": "Standard MeetMesh host user"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "meetmesh-api",
+      "name": "MeetMesh API (BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "meetmesh-dev-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://localhost:5000/signin-oidc",
+        "http://localhost:5173/signin-oidc",
+        "http://localhost:8080/signin-oidc",
+        "https://localhost:5001/signin-oidc"
+      ],
+      "webOrigins": [
+        "http://localhost:5000",
+        "http://localhost:5173",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:5000/*##http://localhost:5173/*##http://localhost:8080/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "realm-roles-to-roles-claim",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "claim.name": "roles",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Alice",
+      "lastName": "Admin",
+      "email": "alice@meetmesh.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "alice",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["meetmesh-admin", "meetmesh-user"]
+    },
+    {
+      "username": "bob",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Bob",
+      "lastName": "Host",
+      "email": "bob@meetmesh.local",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "bob",
+          "temporary": false
+        }
+      ],
+      "realmRoles": ["meetmesh-user"]
+    }
+  ]
+}

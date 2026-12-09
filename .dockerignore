@@ -1,0 +1,10 @@
+**/.git
+**/.vs
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/TestResults
+.devcontainer
+.env
+src/MeetMesh.Api/wwwroot
