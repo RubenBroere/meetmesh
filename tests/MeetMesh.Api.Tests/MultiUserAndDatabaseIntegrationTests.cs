@@ -212,6 +212,15 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         Assert.Equal(HttpStatusCode.Created, expPollResp.StatusCode);
         var expPollId = (await expPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
 
+        var timefulPollResp = await alice.PostAsJsonAsync("/api/polls", new
+        {
+            pollUrl = "https://timeful.app/e/int-test-tf-1",
+            respectWorkingHours = false,
+            markBufferOverlapAsMaybe = true
+        });
+        Assert.Equal(HttpStatusCode.Created, timefulPollResp.StatusCode);
+        var timefulPollId = (await timefulPollResp.Content.ReadFromJsonAsync<JsonElement>(JsonOpts)).GetProperty("id").GetGuid();
+
         // Execute sync jobs directly against Alice's REAL subscribed ICS feed
         using (var scope = factory.Services.CreateScope())
         {
@@ -219,9 +228,10 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
             await job.SyncPollAsync(okPollId);
             await job.SyncPollAsync(errPollId);
             await job.SyncPollAsync(expPollId);
+            await job.SyncPollAsync(timefulPollId);
         }
 
-        // Verify Alice sees Synced (with 10:00–11:00 UTC busy event + default 15m buffers excluding overlapping slots), Failed, and Archived
+        // Verify Alice sees Synced (with 10:00–11:00 UTC busy event + default 15m buffers excluding overlapping slots), Failed, Archived, and Timeful with Maybe slots
         var alicePolls = await alice.GetFromJsonAsync<List<JsonElement>>("/api/polls?includeArchived=true", JsonOpts);
         Assert.NotNull(alicePolls);
         var syncedPoll = alicePolls!.First(p => p.GetProperty("id").GetGuid() == okPollId);
@@ -229,6 +239,14 @@ public sealed class MultiUserAndDatabaseIntegrationTests(MeetMeshWebApplicationF
         var latestAttempt = syncedPoll.GetProperty("latestAttempt");
         Assert.Equal(4, latestAttempt.GetProperty("slotsEvaluated").GetInt32());
         Assert.Equal(1, latestAttempt.GetProperty("slotsMarkedAvailable").GetInt32());
+        var timefulPoll = alicePolls.First(p => p.GetProperty("id").GetGuid() == timefulPollId);
+        Assert.Equal("Timeful", timefulPoll.GetProperty("provider").GetString());
+        Assert.True(timefulPoll.GetProperty("markBufferOverlapAsMaybe").GetBoolean());
+        Assert.Equal("Synced", timefulPoll.GetProperty("syncStatus").GetString());
+        var tfAttempt = timefulPoll.GetProperty("latestAttempt");
+        Assert.Equal(4, tfAttempt.GetProperty("slotsEvaluated").GetInt32());
+        Assert.Equal(1, tfAttempt.GetProperty("slotsMarkedAvailable").GetInt32());
+        Assert.Equal(2, tfAttempt.GetProperty("slotsMarkedMaybe").GetInt32());
         Assert.Equal("Failed", alicePolls.First(p => p.GetProperty("id").GetGuid() == errPollId).GetProperty("syncStatus").GetString());
         Assert.Equal("Archived", alicePolls.First(p => p.GetProperty("id").GetGuid() == expPollId).GetProperty("syncStatus").GetString());
 

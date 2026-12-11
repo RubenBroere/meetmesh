@@ -38,7 +38,7 @@ All authenticated `/api/*` endpoints use the HttpOnly session cookie issued afte
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `GET` | `/api/polls?includeArchived=false` | Authenticated | Lists the current user's tracked polls (with `latestAttempt` summary). |
-| `POST` | `/api/polls` | Authenticated | Validates and creates a new tracked poll, then enqueues an immediate Hangfire sync job. |
+| `POST` | `/api/polls` | Authenticated | Validates and creates a new tracked poll (LettuceMeet, Datumprikker, or Timeful), then enqueues an immediate Hangfire sync job. |
 | `PATCH` | `/api/polls/{id}` | Authenticated | Updates participant info, `respectWorkingHours`, `markBufferOverlapAsMaybe`, `isEnabled`, or optional `providerToken`. |
 | `POST` | `/api/polls/{id}/sync` | Authenticated | One-click **Sync Now / Retry Sync** — resets error state and enqueues an immediate Hangfire job (`202 Accepted`). |
 | `GET` | `/api/polls/{id}/attempts` | Authenticated | Returns the 20 most recent `PollSyncAttempt` audit rows for the poll. |

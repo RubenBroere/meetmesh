@@ -24,6 +24,7 @@ flowchart LR
     subgraph Worker["MeetMesh.SyncWorker"]
         LM["LettuceMeetConnector\n(HttpClient + GraphQL)"]
         DP["DatumprikkerConnector\n(Playwright Chromium Pool)"]
+        TF["TimefulConnector\n(HttpClient + REST)"]
         Alert["FailureWebhookNotifier"]
     end
 
@@ -37,6 +38,7 @@ flowchart LR
     Avail --> DB
     HF --> LM
     HF --> DP
+    HF --> TF
     HF --> Alert
 ```
 
@@ -47,10 +49,10 @@ flowchart LR
 | Project | Responsibility |
 | --- | --- |
 | `src/MeetMesh.Core` | EF Core `MeetMeshDbContext`, PostgreSQL migrations, `NodaTime` `AvailabilityEngine`, `ITokenProtector` (ASP.NET Core Data Protection), `OutboundUrlValidator`, `PollUrlParser`, `GoogleCalendarProvider`, `IcsCalendarParser`, `SubscribedCalendarService`, and `BusyIntervalService`. |
-| `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `LettuceMeetConnector`, `DatumprikkerConnector`, `PlaywrightBrowserPool`, and SSRF-safe `FailureWebhookNotifier`. |
+| `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `LettuceMeetConnector`, `DatumprikkerConnector`, `TimefulConnector`, `PlaywrightBrowserPool`, and SSRF-safe `FailureWebhookNotifier`. |
 | `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, Keycloak OIDC + Cookie auth, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
 | `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 host dashboard. |
-| `tests/MeetMesh.Core.Tests` | Unit tests for `AvailabilityEngine`, DST handling, URL parsing, SSRF IP filtering, and `LettuceMeetConnector`. |
+| `tests/MeetMesh.Core.Tests` | Unit tests for `AvailabilityEngine`, DST handling, URL parsing, SSRF IP filtering, `LettuceMeetConnector`, and `TimefulConnector`. |
 | `tests/MeetMesh.Api.Tests` | End-to-end integration tests running against a real `postgres:17-alpine` container via Testcontainers. |
 
 ---
@@ -64,7 +66,7 @@ All domain tables use snake_case naming and `NodaTime` temporal mappings (`Insta
 - **`user_connections`**: One-to-one Google OAuth connection per user storing Data-Protection-encrypted `encrypted_refresh_token` and `encrypted_access_token`.
 - **`monitored_calendars`**: Per-calendar rows synced from Google's `CalendarList` (`google_calendar_id`, `summary`, `is_primary`, `is_enabled`) alongside per-calendar Google push notification watch metadata (`webhook_channel_id`, `webhook_resource_id`, `webhook_channel_token`, `webhook_expires_at`).
 - **`user_settings`**: Per-user `time_zone_id` (IANA TZDB), `buffer_before_minutes`, `buffer_after_minutes`, `weekly_windows` (`jsonb`), and optional `failure_webhook_url`.
-- **`synced_polls`**: Tracked LettuceMeet and Datumprikker polls (`provider`, `poll_url`, `external_poll_id`, `participant_name`, `external_response_id`, `encrypted_provider_token`, `respect_working_hours`, `mark_buffer_overlap_as_maybe`, `sync_status`, `last_error_code`, `last_error_message`, `latest_candidate_end_at`, `consecutive_failures`).
+- **`synced_polls`**: Tracked LettuceMeet, Datumprikker, and Timeful polls (`provider`, `poll_url`, `external_poll_id`, `participant_name`, `external_response_id`, `encrypted_provider_token`, `respect_working_hours`, `mark_buffer_overlap_as_maybe`, `sync_status`, `last_error_code`, `last_error_message`, `latest_candidate_end_at`, `consecutive_failures`).
 - **`poll_sync_attempts`**: Audit history of each sync execution (timestamps, status, slots evaluated/available/maybe, error diagnostics).
 - **`booking_links` & `bookings`** *(Phase 3 foundation)*: Stores shareable link rules (`slug`, `allowed_durations`, buffers, `expires_at`, `max_uses`, `current_uses`) and booked `tstzrange` intervals.
 - **`data_protection_keys`**: Persists the ASP.NET Core Data Protection key ring in PostgreSQL so encrypted OAuth and poll tokens remain readable across container restarts.
@@ -112,7 +114,7 @@ On startup, `DatabaseMigrationExtensions.ApplyMigrationsWithAdvisoryLockAsync()`
 
 - **Concurrency Guard:** `PollSyncJob.SyncPollAsync` uses `[DisableConcurrentExecution(120)]` to prevent overlapping sync runs on the same poll.
 - **Retries:** `[AutomaticRetry(Attempts = 3, DelaysInSeconds = [30, 120, 300])]` retries only transient network/5xx/429 failures (via `TransientPollSyncException`). Permanent failures (`PollNotFound`, `SelectorMismatch`, `ActionRequired`, `Archived`) stop immediately and alert the user.
-- **Per-Provider Throttling:** `ProviderRateLimiterRegistry` applies a `TokenBucketRateLimiter` per provider (`Datumprikker`: 2 tokens/5s, `LettuceMeet`: 5 tokens/5s).
+- **Per-Provider Throttling:** `ProviderRateLimiterRegistry` applies a `TokenBucketRateLimiter` per provider (`Datumprikker`: 2 tokens/5s, `LettuceMeet`: 5 tokens/5s, `Timeful`: 5 tokens/5s).
 - **Recurring Maintenance Jobs:**
   - `meetmesh-webhook-renewal` (every 12 hours): renews Google Calendar watch channels expiring within 24 hours.
   - `meetmesh-periodic-poll-sync` (default every 30 minutes, configurable via `MeetMesh:PeriodicSyncIntervalMinutes`): auto-archives past polls and acts as a safety-net sync for active polls.

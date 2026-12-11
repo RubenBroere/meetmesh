@@ -144,7 +144,7 @@ public static class PollEndpoints
                     ? null
                     : tokenProtector.Protect(request.ProviderToken.Trim()),
                 RespectWorkingHours = request.RespectWorkingHours,
-                MarkBufferOverlapAsMaybe = parsed.Provider == PollProvider.Datumprikker && request.MarkBufferOverlapAsMaybe,
+                MarkBufferOverlapAsMaybe = SupportsBufferOverlapAsMaybe(parsed.Provider) && request.MarkBufferOverlapAsMaybe,
                 IsEnabled = true,
                 SyncStatus = PollSyncStatus.Pending,
                 CreatedAt = now,
@@ -196,7 +196,7 @@ public static class PollEndpoints
                 needsResync = true;
             }
 
-            if (request.MarkBufferOverlapAsMaybe.HasValue && poll.Provider == PollProvider.Datumprikker &&
+            if (request.MarkBufferOverlapAsMaybe.HasValue && SupportsBufferOverlapAsMaybe(poll.Provider) &&
                 poll.MarkBufferOverlapAsMaybe != request.MarkBufferOverlapAsMaybe.Value)
             {
                 poll.MarkBufferOverlapAsMaybe = request.MarkBufferOverlapAsMaybe.Value;
@@ -327,6 +327,9 @@ public static class PollEndpoints
 
         return app;
     }
+
+    private static bool SupportsBufferOverlapAsMaybe(PollProvider provider) =>
+        provider is PollProvider.Datumprikker or PollProvider.Timeful;
 
     private static SyncedPollDto ToDto(SyncedPoll poll, PollSyncAttempt? latestAttempt) => new(
         poll.Id,

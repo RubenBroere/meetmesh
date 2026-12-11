@@ -149,8 +149,9 @@ export function App() {
           </div>
 
           <p className="text-sm leading-relaxed text-slate-300">
-            Keep your <span className="font-medium text-white">LettuceMeet</span> and{' '}
-            <span className="font-medium text-white">Datumprikker</span> availability mirrored with your Google Calendar and subscribed iCalendar (<code className="text-indigo-300">.ics</code>) feeds automatically.
+            Keep your <span className="font-medium text-white">LettuceMeet</span>,{' '}
+            <span className="font-medium text-white">Datumprikker</span>, and{' '}
+            <span className="font-medium text-white">Timeful</span> availability mirrored with your Google Calendar and subscribed iCalendar (<code className="text-indigo-300">.ics</code>) feeds automatically.
           </p>
 
           <a

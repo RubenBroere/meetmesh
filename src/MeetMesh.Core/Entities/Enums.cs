@@ -9,7 +9,8 @@ public enum BookingStatus
 public enum PollProvider
 {
     LettuceMeet = 0,
-    Datumprikker = 1
+    Datumprikker = 1,
+    Timeful = 2
 }
 
 public enum PollSyncStatus

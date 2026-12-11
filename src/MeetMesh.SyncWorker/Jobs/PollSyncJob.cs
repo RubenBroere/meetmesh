@@ -24,15 +24,26 @@ public sealed class ProviderRateLimiterRegistry : IDisposable
 
     public ValueTask<RateLimitLease> AcquireAsync(PollProvider provider, CancellationToken ct)
     {
-        var limiter = _limiters.GetOrAdd(provider, p => new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+        var limiter = _limiters.GetOrAdd(provider, p =>
         {
-            TokenLimit = p == PollProvider.Datumprikker ? 3 : 10,
-            TokensPerPeriod = p == PollProvider.Datumprikker ? 2 : 5,
-            ReplenishmentPeriod = TimeSpan.FromSeconds(5),
-            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
-            QueueLimit = 50,
-            AutoReplenishment = true
-        }));
+            var (tokenLimit, tokensPerPeriod) = p switch
+            {
+                PollProvider.Datumprikker => (3, 2),
+                PollProvider.LettuceMeet => (10, 5),
+                PollProvider.Timeful => (10, 5),
+                _ => (10, 5)
+            };
+
+            return new TokenBucketRateLimiter(new TokenBucketRateLimiterOptions
+            {
+                TokenLimit = tokenLimit,
+                TokensPerPeriod = tokensPerPeriod,
+                ReplenishmentPeriod = TimeSpan.FromSeconds(5),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 50,
+                AutoReplenishment = true
+            });
+        });
 
         return limiter.AcquireAsync(1, ct);
     }

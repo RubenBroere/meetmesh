@@ -16,7 +16,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api';
-import type { PollAttemptSummaryDto, PollSyncStatus, SyncedPollDto } from '../types';
+import type { PollAttemptSummaryDto, PollProvider, PollSyncStatus, SyncedPollDto } from '../types';
 
 interface Props {
   polls: SyncedPollDto[];
@@ -29,11 +29,16 @@ interface Props {
 
 type FilterTab = 'active' | 'errors' | 'archived';
 
-function detectProvider(url: string): 'LettuceMeet' | 'Datumprikker' | null {
+function detectProvider(url: string): PollProvider | null {
   const lower = url.toLowerCase();
   if (lower.includes('lettucemeet.com')) return 'LettuceMeet';
   if (lower.includes('datumprikker.nl') || lower.includes('datumprikker.com')) return 'Datumprikker';
+  if (lower.includes('timeful.app') || lower.includes('schej.it')) return 'Timeful';
   return null;
+}
+
+function supportsBufferOverlapAsMaybe(provider: PollProvider | null): boolean {
+  return provider === 'Datumprikker' || provider === 'Timeful';
 }
 
 function StatusBadge({ status }: { status: PollSyncStatus }) {
@@ -91,7 +96,7 @@ export function PollsPanel({
         participantName: participantName || undefined,
         participantEmail: participantEmail || undefined,
         respectWorkingHours,
-        markBufferOverlapAsMaybe: detected === 'Datumprikker' ? markBufferOverlapAsMaybe : false,
+        markBufferOverlapAsMaybe: supportsBufferOverlapAsMaybe(detected) ? markBufferOverlapAsMaybe : false,
         providerToken: providerToken || undefined,
       });
       setPollUrl('');
@@ -148,8 +153,9 @@ export function PollsPanel({
           Track External Poll
         </h2>
         <p className="mt-1 text-sm text-slate-400">
-          Paste a <span className="text-slate-200">LettuceMeet</span> or{' '}
-          <span className="text-slate-200">Datumprikker</span> invitation URL. MeetMesh mirrors your Google Calendar availability automatically.
+          Paste a <span className="text-slate-200">LettuceMeet</span>,{' '}
+          <span className="text-slate-200">Datumprikker</span>, or{' '}
+          <span className="text-slate-200">Timeful</span> invitation URL. MeetMesh mirrors your Google Calendar availability automatically.
         </p>
 
         <form onSubmit={handleCreate} className="mt-4 space-y-4">
@@ -161,7 +167,7 @@ export function PollsPanel({
                   type="url"
                   value={pollUrl}
                   onChange={(e) => setPollUrl(e.target.value)}
-                  placeholder="https://lettucemeet.com/l/abc123 or https://datumprikker.nl/p/xyz789"
+                  placeholder="https://lettucemeet.com/l/abc123, https://datumprikker.nl/p/xyz789, or https://timeful.app/e/abc123"
                   className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 pr-28 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
                   required
                 />
@@ -213,6 +219,21 @@ export function PollsPanel({
                 />
               </div>
             )}
+
+            {detected === 'Timeful' && (
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Timeful Session Cookie <span className="text-slate-500">(optional, encrypted — leave blank for guest mode)</span>
+                </label>
+                <input
+                  type="password"
+                  value={providerToken}
+                  onChange={(e) => setProviderToken(e.target.value)}
+                  placeholder="Optional session cookie to sync under your Timeful account"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm text-white focus:border-indigo-500 focus:outline-none"
+                />
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
@@ -227,7 +248,7 @@ export function PollsPanel({
                 Respect working hours
               </label>
 
-              {detected === 'Datumprikker' && (
+              {supportsBufferOverlapAsMaybe(detected) && (
                 <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
                   <input
                     type="checkbox"
@@ -287,7 +308,7 @@ export function PollsPanel({
 
         {visiblePolls.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-800 py-12 text-center text-sm text-slate-500">
-            No polls in this view yet. Paste a LettuceMeet or Datumprikker URL above to start auto-syncing.
+            No polls in this view yet. Paste a LettuceMeet, Datumprikker, or Timeful URL above to start auto-syncing.
           </div>
         ) : (
           <div className="space-y-3">
@@ -324,7 +345,7 @@ export function PollsPanel({
                         <span>
                           Working hours: {poll.respectWorkingHours ? 'Enforced' : 'Calendar only'}
                         </span>
-                        {poll.provider === 'Datumprikker' && (
+                        {supportsBufferOverlapAsMaybe(poll.provider) && (
                           <span>
                             Buffer overlap: {poll.markBufferOverlapAsMaybe ? 'If needed' : 'Unavailable'}
                           </span>

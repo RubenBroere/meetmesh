@@ -71,6 +71,10 @@ public sealed class MeetMeshWebApplicationFactory : WebApplicationFactory<Progra
                 PollProvider.Datumprikker,
                 sp.GetRequiredService<IAvailabilityEngine>(),
                 sp.GetRequiredService<IClock>()));
+            services.AddScoped<IPollConnector>(sp => new TestPollConnector(
+                PollProvider.Timeful,
+                sp.GetRequiredService<IAvailabilityEngine>(),
+                sp.GetRequiredService<IClock>()));
         });
     }
 
@@ -182,7 +186,7 @@ file sealed class TestPollConnector(
             context.Poll.RespectWorkingHours);
 
         var available = evaluations.Count(e => e.Status == SlotEvaluationStatus.Available);
-        var maybe = Provider == PollProvider.Datumprikker && context.Poll.MarkBufferOverlapAsMaybe
+        var maybe = Provider is PollProvider.Datumprikker or PollProvider.Timeful && context.Poll.MarkBufferOverlapAsMaybe
             ? evaluations.Count(e => e.Status == SlotEvaluationStatus.BufferConflict)
             : 0;
 

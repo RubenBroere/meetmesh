@@ -51,6 +51,16 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(20);
         });
         services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<LettuceMeetConnector>());
+
+        services.AddHttpClient<TimefulConnector>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            UseCookies = false
+        });
+        services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<TimefulConnector>());
+
         services.AddScoped<IPollConnector, DatumprikkerConnector>();
 
         services.AddScoped<IPollSyncJob, PollSyncJob>();

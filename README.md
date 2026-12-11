@@ -2,7 +2,7 @@
 
 **MeetMesh** is a multi-user scheduling and external poll auto-sync platform built with **.NET 10**, **PostgreSQL 17**, **Keycloak (OIDC)**, **Hangfire**, **NodaTime**, **Microsoft Playwright**, and **React + Tailwind CSS v4**.
 
-Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker** invitation links, and MeetMesh automatically mirrors your availability whenever events are added, updated, or cancelled on your calendar.
+Connect your Google Calendars once, paste your **LettuceMeet**, **Datumprikker**, or **Timeful** invitation links, and MeetMesh automatically mirrors your availability whenever events are added, updated, or cancelled on your calendar.
 
 ---
 
@@ -15,6 +15,7 @@ Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker
 - **Automated Poll Syncing (Hangfire + PostgreSQL):**
   - **LettuceMeet:** Queries and submits availability directly via GraphQL (`HttpClient`), with optional encrypted per-poll session tokens.
   - **Datumprikker:** Automates form submission in isolated headless Chromium contexts (`Microsoft.Playwright`, capped at 2 concurrent tabs) with optional **"If needed" (Maybe)** mapping for buffer-only overlaps.
+  - **Timeful (`timeful.app` / `schej.it`):** Queries and submits availability directly via REST (`HttpClient`) with native **"If needed"** mapping for buffer-only overlaps, guest rename handling, and optional encrypted per-poll session cookies.
   - **Auto-Archiving:** Polls whose candidate dates have passed or that are marked finalized/closed automatically transition to `Archived`.
 - **Failure Alerts & One-Click Retry:** Surfaces DOM selector changes, GraphQL schema shifts, or anti-bot/CAPTCHA gates (`ActionRequired`) in a prominent dashboard alert banner with one-click **Retry Sync** and an optional SSRF-validated failure notification webhook (Discord, Slack, ntfy, or custom).
 - **Single-Container Production Build:** Multi-stage `Dockerfile` based on `mcr.microsoft.com/playwright/dotnet:v1.65.2-noble` bundling the Vite React SPA into `MeetMesh.Api/wwwroot` alongside the API and embedded Hangfire worker.
@@ -30,7 +31,7 @@ Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker
 | Backend API & Worker | .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, Hangfire (`Hangfire.PostgreSql`) |
 | Database & Time | PostgreSQL 17, EF Core 10 (`Npgsql`), `NodaTime`, `btree_gist` |
 | Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
-| Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
+| Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL & Timeful REST), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide Icons |
 | Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql` |
 
@@ -54,7 +55,7 @@ Once started:
 3. Go to **Calendars** and either:
    - Connect your **Google Calendar** via OAuth 2.0 (after setting `Google__ClientId` and `Google__ClientSecret`), **or**
    - Subscribe to any **URL Calendar** (`https://...ics` or `webcal://...` feed from Outlook, iCloud, Fastmail, Nextcloud, or Google secret ICS).
-4. Go to **Synced Polls** and paste a LettuceMeet or Datumprikker link to start auto-syncing.
+4. Go to **Synced Polls** and paste a LettuceMeet, Datumprikker, or Timeful link to start auto-syncing.
 
 > Keycloak admin console is available locally at **http://localhost:8081** (`admin` / `admin`).
 
@@ -107,6 +108,6 @@ cd src/MeetMesh.Web && npm run build
 
 - [Architecture & Data Model](docs/architecture.md) — Solution structure, database schema, `tstzrange` exclusion constraint, `NodaTime` engine, and Hangfire queues.
 - [Authentication & Google Calendar Setup](docs/authentication-and-google-setup.md) — Production Keycloak OIDC setup, Hangfire RBAC, Google Cloud OAuth 2.0 credentials, and push webhooks.
-- [Poll Connectors (LettuceMeet & Datumprikker)](docs/poll-connectors.md) — GraphQL sync behavior, Playwright browser pool, Datumprikker 3-state mapping, and anti-bot handling.
+- [Poll Connectors (LettuceMeet, Datumprikker & Timeful)](docs/poll-connectors.md) — GraphQL/REST sync behavior, Playwright browser pool, 3-state "If needed" mapping, and anti-bot handling.
 - [API Reference](docs/api-reference.md) — Complete HTTP endpoint reference for auth, calendars, polls, settings, webhooks, and health checks.
 - [Production Deployment](docs/deployment.md) — Single-container Docker build, reverse-proxy `ForwardedHeaders`, environment variables, failure webhooks, and hosting tips (Railway, Fly.io, VPS).

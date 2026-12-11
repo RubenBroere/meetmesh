@@ -39,7 +39,7 @@ export interface CalendarConnectionSummary {
   subscriptions: SubscribedCalendarDto[];
 }
 
-export type PollProvider = 'LettuceMeet' | 'Datumprikker';
+export type PollProvider = 'LettuceMeet' | 'Datumprikker' | 'Timeful';
 export type PollSyncStatus = 'Pending' | 'Syncing' | 'Synced' | 'Failed' | 'ActionRequired' | 'Archived';
 
 export interface PollAttemptSummaryDto {
