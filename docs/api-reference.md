@@ -10,22 +10,26 @@ All authenticated `/api/*` endpoints use the HttpOnly session cookie issued afte
 | --- | --- | --- | --- |
 | `GET` | `/api/auth/login?returnUrl=/` | Public | Starts the Keycloak OIDC Authorization Code + PKCE login flow. |
 | `POST` | `/api/auth/logout` | Authenticated | Clears the MeetMesh cookie and signs out of Keycloak OIDC. |
-| `GET` | `/api/auth/me` | Public | Returns `{ authenticated, useMockProviders, user?: { id, email, displayName, isAdmin } }`. |
+| `GET` | `/api/auth/me` | Public | Returns `{ authenticated, user?: { id, email, displayName, isAdmin } }`. |
 
 ---
 
-## Google Calendars
+## Calendars (Google OAuth & Subscribed URL Feeds)
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/calendars` | Authenticated | Returns connection status, connected Google email, and list of `MonitoredCalendars` with webhook watch expiry. |
-| `GET` | `/api/calendars/connect` | Authenticated | Redirects to Google OAuth 2.0 (or connects mock calendar immediately when `UseMockProviders=true`). |
-| `POST` | `/api/calendars/connect` | Authenticated | Mock-mode JSON endpoint to connect the mock Google account. |
+| `GET` | `/api/calendars` | Authenticated | Returns Google connection status, `MonitoredCalendars` with webhook watch expiry, and `Subscriptions` (URL calendars). |
+| `GET` | `/api/calendars/connect` | Authenticated | Redirects to Google OAuth 2.0 (`calendar.readonly`, `calendar.events`, `access_type=offline`, `prompt=consent`). |
 | `GET` | `/api/calendars/callback` | Authenticated | Handles Google OAuth callback, validates CSRF state, persists encrypted tokens, fetches `CalendarList`, and registers watches. |
 | `POST` | `/api/calendars/refresh` | Authenticated | Refreshes the user's `MonitoredCalendars` from Google `CalendarList`. |
-| `PUT` | `/api/calendars/selection` | Authenticated | Updates enabled calendars (`{ "enabledCalendarIds": ["primary", ...] }`), updates push watches, and queues active polls for re-sync. |
+| `PUT` | `/api/calendars/selection` | Authenticated | Updates enabled Google calendars (`{ "enabledCalendarIds": ["primary", ...] }`), updates push watches, and queues active polls for re-sync. |
 | `POST` | `/api/calendars/watch/renew` | Authenticated | Renews Google Calendar push watches for the current user. |
 | `DELETE` | `/api/calendars/disconnect` | Authenticated | Stops active watch channels and deletes the user's Google connection. |
+| `GET` | `/api/calendars/subscriptions` | Authenticated | Lists the current user's subscribed iCalendar (`.ics`) URL feeds. |
+| `POST` | `/api/calendars/subscriptions` | Authenticated | Validates & fetches a new `.ics` / `webcal://` URL (`{ "name", "feedUrl" }`), saves it, and queues active polls for re-sync. |
+| `PATCH` | `/api/calendars/subscriptions/{id}` | Authenticated | Updates subscription `name` or toggles `isEnabled` (re-syncing active polls on toggle). |
+| `POST` | `/api/calendars/subscriptions/{id}/sync` | Authenticated | Immediately re-fetches and validates the `.ics` feed and queues active polls for re-sync. |
+| `DELETE` | `/api/calendars/subscriptions/{id}` | Authenticated | Deletes the subscribed calendar and queues active polls for re-sync. |
 
 ---
 
@@ -64,12 +68,10 @@ All authenticated `/api/*` endpoints use the HttpOnly session cookie issued afte
 
 ---
 
-## Webhooks, Operations & Dev Tools
+## Webhooks & Operations
 
 | Method | Path | Auth | Description |
 | --- | --- | --- | --- |
 | `POST` | `/api/webhooks/google` | Channel Token | Google Calendar push notification receiver (`X-Goog-Channel-ID`, `X-Goog-Channel-Token`, `X-Goog-Resource-State`). |
 | `GET` | `/health` | Public | Liveness and PostgreSQL connectivity health check (`200 Healthy`). |
 | `GET` | `/hangfire` | `meetmesh-admin` | Hangfire job queue dashboard (`401` anonymous, `403` non-admin). |
-| `GET / POST / DELETE` | `/api/dev/busy-events` | Authenticated | *(Only active when `MeetMesh:UseMockProviders=true`)* Manage per-user mock Google Calendar busy blocks. |
-| `POST` | `/api/dev/webhooks/simulate` | Authenticated | *(Only active when `MeetMesh:UseMockProviders=true`)* Simulates a Google Calendar push notification for the signed-in user. |

@@ -10,14 +10,14 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using NodaTime;
-using NodaTime.Text;
 
 namespace MeetMesh.Api.Endpoints;
 
 public static class CalendarEndpoints
 {
     public sealed record UpdateCalendarSelectionRequest(List<string> EnabledCalendarIds);
-    public sealed record CreateMockBusyEventRequest(string CalendarId, string Title, string StartIso, string EndIso);
+    public sealed record CreateSubscriptionRequest(string Name, string FeedUrl);
+    public sealed record UpdateSubscriptionRequest(string? Name, bool? IsEnabled);
 
     public static IEndpointRouteBuilder MapCalendarEndpoints(this IEndpointRouteBuilder app)
     {
@@ -35,9 +35,16 @@ public static class CalendarEndpoints
                 .Include(c => c.MonitoredCalendars)
                 .FirstOrDefaultAsync(c => c.UserId == user.Id, ct);
 
+            var subscriptions = await db.SubscribedCalendars
+                .AsNoTracking()
+                .Where(s => s.UserId == user.Id)
+                .OrderBy(s => s.Name)
+                .Select(s => ToDto(s))
+                .ToListAsync(ct);
+
             if (connection is null)
             {
-                return Results.Ok(new CalendarConnectionSummary(false, null, null, []));
+                return Results.Ok(new CalendarConnectionSummary(false, null, null, [], subscriptions));
             }
 
             var calendars = connection.MonitoredCalendars
@@ -57,7 +64,8 @@ public static class CalendarEndpoints
                 true,
                 connection.GoogleEmail,
                 connection.ConnectedAt,
-                calendars));
+                calendars,
+                subscriptions));
         });
 
         group.MapGet("/connect", async (
@@ -73,40 +81,19 @@ public static class CalendarEndpoints
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
             var redirectUri = BuildCallbackUri(httpContext, options.Value);
 
-            if (calendarProvider.IsMock)
-            {
-                var webhookUri = BuildWebhookUri(httpContext, options.Value);
-                await calendarProvider.CompleteAuthorizationAsync(user.Id, "mock-code", redirectUri, webhookUri, ct);
-                return Results.Redirect("/?calendar=connected");
-            }
-
             var stateProtector = dataProtection.CreateProtector("MeetMesh.GoogleOAuthState.v1");
             var statePayload = $"{user.Id:N}|{clock.GetCurrentInstant().ToUnixTimeSeconds()}";
             var state = stateProtector.Protect(statePayload);
 
-            var authUrl = calendarProvider.BuildAuthorizationUrl(state, redirectUri);
-            return Results.Redirect(authUrl.ToString());
-        });
-
-        group.MapPost("/connect", async (
-            ClaimsPrincipal principal,
-            HttpContext httpContext,
-            MeetMeshDbContext db,
-            ICalendarProvider calendarProvider,
-            IOptions<MeetMeshOptions> options,
-            IClock clock,
-            CancellationToken ct) =>
-        {
-            if (!calendarProvider.IsMock)
+            try
             {
-                return Results.BadRequest(new { error = "Use GET /api/calendars/connect for real Google OAuth." });
+                var authUrl = calendarProvider.BuildAuthorizationUrl(state, redirectUri);
+                return Results.Redirect(authUrl.ToString());
             }
-
-            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var redirectUri = BuildCallbackUri(httpContext, options.Value);
-            var webhookUri = BuildWebhookUri(httpContext, options.Value);
-            await calendarProvider.CompleteAuthorizationAsync(user.Id, "mock-code", redirectUri, webhookUri, ct);
-            return Results.Ok(new { connected = true });
+            catch (InvalidOperationException ex)
+            {
+                return Results.Redirect($"/?calendarError={Uri.EscapeDataString(ex.Message)}");
+            }
         });
 
         group.MapGet("/callback", async (
@@ -188,16 +175,7 @@ public static class CalendarEndpoints
                 webhookUri,
                 ct);
 
-            var activePollIds = await db.SyncedPolls
-                .AsNoTracking()
-                .Where(p => p.UserId == user.Id && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
-                .Select(p => p.Id)
-                .ToListAsync(ct);
-
-            foreach (var pollId in activePollIds)
-            {
-                backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
-            }
+            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
 
             return Results.Ok(updated.Select(c => new MonitoredCalendarDto(
                 c.Id, c.GoogleCalendarId, c.Summary, c.IsPrimary, c.IsEnabled, c.WebhookChannelId, c.WebhookExpiresAt)));
@@ -234,129 +212,177 @@ public static class CalendarEndpoints
             return Results.NoContent();
         });
 
-        // Dev/Mock provider endpoints (strictly guarded by UseMockProviders)
-        var devGroup = app.MapGroup("/api/dev").RequireAuthorization();
+        // Subscribed URL Calendars (iCalendar / .ics / webcal:// feeds)
+        var subsGroup = group.MapGroup("/subscriptions");
 
-        devGroup.MapGet("/busy-events", async (
+        subsGroup.MapGet("", async (
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            IOptions<MeetMeshOptions> options,
             IClock clock,
             CancellationToken ct) =>
         {
-            if (!options.Value.UseMockProviders) return Results.NotFound();
-
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var events = await db.MockBusyEvents
+            var subs = await db.SubscribedCalendars
                 .AsNoTracking()
-                .Where(e => e.UserId == user.Id)
-                .OrderBy(e => e.TimeSlot.Start)
-                .Select(e => new
-                {
-                    id = e.Id,
-                    calendarId = e.CalendarId,
-                    title = e.Title,
-                    start = InstantPattern.ExtendedIso.Format(e.TimeSlot.Start),
-                    end = InstantPattern.ExtendedIso.Format(e.TimeSlot.End)
-                })
+                .Where(s => s.UserId == user.Id)
+                .OrderBy(s => s.Name)
+                .Select(s => ToDto(s))
                 .ToListAsync(ct);
 
-            return Results.Ok(events);
+            return Results.Ok(subs);
         });
 
-        devGroup.MapPost("/busy-events", async (
-            CreateMockBusyEventRequest req,
+        subsGroup.MapPost("", async (
+            CreateSubscriptionRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
-            IOptions<MeetMeshOptions> options,
+            ISubscribedCalendarService subscribedCalendarService,
+            IBackgroundJobClient backgroundJobs,
             IClock clock,
             CancellationToken ct) =>
         {
-            if (!options.Value.UseMockProviders) return Results.NotFound();
-
-            var startParsed = InstantPattern.ExtendedIso.Parse(req.StartIso);
-            var endParsed = InstantPattern.ExtendedIso.Parse(req.EndIso);
-            if (!startParsed.Success || !endParsed.Success || endParsed.Value <= startParsed.Value)
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            try
             {
-                return Results.BadRequest(new { error = "Provide valid ISO-8601 UTC start/end timestamps with end > start." });
+                var created = await subscribedCalendarService.SubscribeAsync(
+                    user.Id,
+                    request.Name,
+                    request.FeedUrl,
+                    ct);
+
+                await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+                return Results.Created($"/api/calendars/subscriptions/{created.Id}", ToDto(created));
             }
-
-            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var entity = new MockBusyEvent
+            catch (ArgumentException ex)
             {
-                UserId = user.Id,
-                CalendarId = string.IsNullOrWhiteSpace(req.CalendarId) ? "primary" : req.CalendarId.Trim(),
-                Title = string.IsNullOrWhiteSpace(req.Title) ? "Busy Event" : req.Title.Trim(),
-                TimeSlot = new Interval(startParsed.Value, endParsed.Value),
-                CreatedAt = clock.GetCurrentInstant()
-            };
-
-            db.MockBusyEvents.Add(entity);
-            await db.SaveChangesAsync(ct);
-
-            return Results.Created($"/api/dev/busy-events/{entity.Id}", new
+                return Results.BadRequest(new { error = ex.Message });
+            }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("already subscribed", StringComparison.OrdinalIgnoreCase))
             {
-                id = entity.Id,
-                calendarId = entity.CalendarId,
-                title = entity.Title,
-                start = InstantPattern.ExtendedIso.Format(entity.TimeSlot.Start),
-                end = InstantPattern.ExtendedIso.Format(entity.TimeSlot.End)
-            });
+                return Results.Conflict(new { error = ex.Message });
+            }
+            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
         });
 
-        devGroup.MapDelete("/busy-events/{id:guid}", async (
+        subsGroup.MapPatch("/{id:guid}", async (
             Guid id,
-            ClaimsPrincipal principal,
-            MeetMeshDbContext db,
-            IOptions<MeetMeshOptions> options,
-            IClock clock,
-            CancellationToken ct) =>
-        {
-            if (!options.Value.UseMockProviders) return Results.NotFound();
-
-            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var entity = await db.MockBusyEvents.FirstOrDefaultAsync(e => e.Id == id && e.UserId == user.Id, ct);
-            if (entity is null) return Results.NotFound();
-
-            db.MockBusyEvents.Remove(entity);
-            await db.SaveChangesAsync(ct);
-            return Results.NoContent();
-        });
-
-        devGroup.MapPost("/webhooks/simulate", async (
+            UpdateSubscriptionRequest request,
             ClaimsPrincipal principal,
             MeetMeshDbContext db,
             IBackgroundJobClient backgroundJobs,
-            IOptions<MeetMeshOptions> options,
             IClock clock,
             CancellationToken ct) =>
         {
-            if (!options.Value.UseMockProviders) return Results.NotFound();
-
             var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
-            var activePolls = await db.SyncedPolls
-                .Where(p => p.UserId == user.Id && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
-                .ToListAsync(ct);
-
-            var now = clock.GetCurrentInstant();
-            foreach (var poll in activePolls)
+            var sub = await db.SubscribedCalendars.FirstOrDefaultAsync(s => s.Id == id && s.UserId == user.Id, ct);
+            if (sub is null)
             {
-                poll.SyncStatus = PollSyncStatus.Pending;
-                poll.UpdatedAt = now;
+                return Results.NotFound();
             }
 
+            if (!string.IsNullOrWhiteSpace(request.Name))
+            {
+                sub.Name = request.Name.Trim();
+            }
+
+            var enabledChanged = request.IsEnabled.HasValue && sub.IsEnabled != request.IsEnabled.Value;
+            if (request.IsEnabled.HasValue)
+            {
+                sub.IsEnabled = request.IsEnabled.Value;
+            }
+
+            sub.UpdatedAt = clock.GetCurrentInstant();
             await db.SaveChangesAsync(ct);
 
-            foreach (var poll in activePolls)
+            if (enabledChanged)
             {
-                backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(poll.Id, CancellationToken.None));
+                await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
             }
 
-            return Results.Ok(new { triggeredPolls = activePolls.Count });
+            return Results.Ok(ToDto(sub));
+        });
+
+        subsGroup.MapPost("/{id:guid}/sync", async (
+            Guid id,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            ISubscribedCalendarService subscribedCalendarService,
+            IBackgroundJobClient backgroundJobs,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            try
+            {
+                var updated = await subscribedCalendarService.RefreshAsync(user.Id, id, ct);
+                if (updated.IsEnabled && updated.LastError is null)
+                {
+                    await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+                }
+
+                return Results.Ok(ToDto(updated));
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+        });
+
+        subsGroup.MapDelete("/{id:guid}", async (
+            Guid id,
+            ClaimsPrincipal principal,
+            MeetMeshDbContext db,
+            IBackgroundJobClient backgroundJobs,
+            IClock clock,
+            CancellationToken ct) =>
+        {
+            var user = await principal.GetRequiredCurrentUserAsync(db, clock, ct);
+            var sub = await db.SubscribedCalendars.FirstOrDefaultAsync(s => s.Id == id && s.UserId == user.Id, ct);
+            if (sub is null)
+            {
+                return Results.NotFound();
+            }
+
+            db.SubscribedCalendars.Remove(sub);
+            await db.SaveChangesAsync(ct);
+
+            await EnqueueActivePollsAsync(db, backgroundJobs, user.Id, ct);
+            return Results.NoContent();
         });
 
         return app;
     }
+
+    private static async Task EnqueueActivePollsAsync(
+        MeetMeshDbContext db,
+        IBackgroundJobClient backgroundJobs,
+        Guid userId,
+        CancellationToken ct)
+    {
+        var activePollIds = await db.SyncedPolls
+            .AsNoTracking()
+            .Where(p => p.UserId == userId && p.IsEnabled && p.SyncStatus != PollSyncStatus.Archived)
+            .Select(p => p.Id)
+            .ToListAsync(ct);
+
+        foreach (var pollId in activePollIds)
+        {
+            backgroundJobs.Enqueue<IPollSyncJob>(job => job.SyncPollAsync(pollId, CancellationToken.None));
+        }
+    }
+
+    private static SubscribedCalendarDto ToDto(SubscribedCalendar s) => new(
+        s.Id,
+        s.Name,
+        s.FeedUrl,
+        s.IsEnabled,
+        s.LastSyncedAt,
+        s.LastEventCount,
+        s.LastError,
+        s.CreatedAt);
 
     private static Uri BuildCallbackUri(HttpContext httpContext, MeetMeshOptions options)
     {

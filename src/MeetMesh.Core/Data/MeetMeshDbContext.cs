@@ -25,7 +25,7 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
     public DbSet<Booking> Bookings => Set<Booking>();
     public DbSet<SyncedPoll> SyncedPolls => Set<SyncedPoll>();
     public DbSet<PollSyncAttempt> PollSyncAttempts => Set<PollSyncAttempt>();
-    public DbSet<MockBusyEvent> MockBusyEvents => Set<MockBusyEvent>();
+    public DbSet<SubscribedCalendar> SubscribedCalendars => Set<SubscribedCalendar>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -231,20 +231,26 @@ public sealed class MeetMeshDbContext(DbContextOptions<MeetMeshDbContext> option
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<MockBusyEvent>(e =>
+        modelBuilder.Entity<SubscribedCalendar>(e =>
         {
-            e.ToTable("mock_busy_events");
+            e.ToTable("subscribed_calendars");
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasColumnName("id");
             e.Property(x => x.UserId).HasColumnName("user_id");
-            e.Property(x => x.CalendarId).HasColumnName("calendar_id").HasMaxLength(320).IsRequired();
-            e.Property(x => x.Title).HasColumnName("title").HasMaxLength(200).IsRequired();
-            e.Property(x => x.TimeSlot).HasColumnName("time_slot").HasColumnType("tstzrange");
+            e.Property(x => x.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            e.Property(x => x.FeedUrl).HasColumnName("feed_url").HasMaxLength(2048).IsRequired();
+            e.Property(x => x.IsEnabled).HasColumnName("is_enabled");
+            e.Property(x => x.ETag).HasColumnName("etag").HasMaxLength(256);
+            e.Property(x => x.LastModifiedHeader).HasColumnName("last_modified_header").HasMaxLength(128);
+            e.Property(x => x.LastSyncedAt).HasColumnName("last_synced_at");
+            e.Property(x => x.LastEventCount).HasColumnName("last_event_count");
+            e.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(2000);
             e.Property(x => x.CreatedAt).HasColumnName("created_at");
+            e.Property(x => x.UpdatedAt).HasColumnName("updated_at");
 
-            e.HasIndex(x => x.UserId);
+            e.HasIndex(x => new { x.UserId, x.FeedUrl }).IsUnique();
             e.HasOne(x => x.User)
-                .WithMany(u => u.MockBusyEvents)
+                .WithMany(u => u.SubscribedCalendars)
                 .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });

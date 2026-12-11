@@ -24,7 +24,7 @@ The container listens on port **`8080`** (`ASPNETCORE_URLS=http://+:8080`) and i
 | --- | --- | --- | --- |
 | `ConnectionStrings__DefaultConnection` | Yes | — | PostgreSQL 17 connection string (`Host=...;Port=5432;Database=...;Username=...;Password=...`). |
 | `MeetMesh__PublicBaseUrl` | Yes | `http://localhost:8080` | Public HTTPS origin (e.g., `https://meetmesh.example.com`). Must be HTTPS for Google Calendar push webhooks. |
-| `MeetMesh__UseMockProviders` | Yes | `false` | Must be `false` in production to use real Google Calendar, LettuceMeet, and Datumprikker connectors. |
+| `MeetMesh__AllowPrivateCalendarFeeds` | No | `false` | Keep `false` in production so SSRF validation enforces HTTPS and blocks private/loopback IPs for subscribed `.ics` calendar URLs. |
 | `Keycloak__Authority` | Yes | — | Public Keycloak realm issuer URL (e.g., `https://auth.example.com/realms/meetmesh`). |
 | `Keycloak__MetadataAddress` | No | *(empty)* | Optional internal OIDC discovery URL if Keycloak runs on a private container network. |
 | `Keycloak__ClientId` | Yes | `meetmesh-api` | Keycloak confidential client ID. |

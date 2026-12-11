@@ -15,7 +15,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=meetmesh;Username=meetmesh;Password=meetmesh
       MeetMesh__PublicBaseUrl: http://localhost:5000
-      MeetMesh__UseMockProviders: "true"
+      MeetMesh__AllowPrivateCalendarFeeds: "true"
       Keycloak__Authority: http://localhost:8081/realms/meetmesh
       Keycloak__MetadataAddress: http://keycloak:8080/realms/meetmesh/.well-known/openid-configuration
       Keycloak__ClientId: meetmesh-api

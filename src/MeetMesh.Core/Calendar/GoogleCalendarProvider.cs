@@ -31,8 +31,6 @@ public sealed class GoogleCalendarProvider(
         CalendarService.Scope.CalendarEvents
     ];
 
-    public bool IsMock => false;
-
     public Uri BuildAuthorizationUrl(string state, Uri redirectUri)
     {
         var opts = googleOptions.Value;
@@ -275,57 +273,54 @@ public sealed class GoogleCalendarProvider(
     {
         var connection = await db.UserConnections
             .Include(c => c.MonitoredCalendars)
-            .FirstOrDefaultAsync(c => c.UserId == userId, ct)
-            ?? throw new InvalidOperationException("Google Calendar is not connected.");
+            .FirstOrDefaultAsync(c => c.UserId == userId, ct);
+
+        if (connection is null)
+        {
+            return [];
+        }
 
         var enabledIds = connection.MonitoredCalendars
             .Where(c => c.IsEnabled)
             .Select(c => c.GoogleCalendarId)
             .ToList();
 
-        var results = new List<Interval>();
-
-        if (enabledIds.Count > 0)
+        if (enabledIds.Count == 0)
         {
-            using var service = await CreateAuthorizedServiceAsync(connection, ct);
-            var request = new FreeBusyRequest
-            {
-                TimeMinDateTimeOffset = window.Start.ToDateTimeOffset(),
-                TimeMaxDateTimeOffset = window.End.ToDateTimeOffset(),
-                TimeZone = "UTC",
-                Items = enabledIds.Select(id => new FreeBusyRequestItem { Id = id }).ToList()
-            };
+            return [];
+        }
 
-            var response = await service.Freebusy.Query(request).ExecuteAsync(ct);
-            if (response.Calendars is not null)
+        var results = new List<Interval>();
+        using var service = await CreateAuthorizedServiceAsync(connection, ct);
+        var request = new FreeBusyRequest
+        {
+            TimeMinDateTimeOffset = window.Start.ToDateTimeOffset(),
+            TimeMaxDateTimeOffset = window.End.ToDateTimeOffset(),
+            TimeZone = "UTC",
+            Items = enabledIds.Select(id => new FreeBusyRequestItem { Id = id }).ToList()
+        };
+
+        var response = await service.Freebusy.Query(request).ExecuteAsync(ct);
+        if (response.Calendars is not null)
+        {
+            foreach (var entry in response.Calendars.Values)
             {
-                foreach (var entry in response.Calendars.Values)
+                if (entry.Busy is null) continue;
+                foreach (var period in entry.Busy)
                 {
-                    if (entry.Busy is null) continue;
-                    foreach (var period in entry.Busy)
+                    if (period.StartDateTimeOffset.HasValue && period.EndDateTimeOffset.HasValue)
                     {
-                        if (period.StartDateTimeOffset.HasValue && period.EndDateTimeOffset.HasValue)
+                        var start = Instant.FromDateTimeOffset(period.StartDateTimeOffset.Value);
+                        var end = Instant.FromDateTimeOffset(period.EndDateTimeOffset.Value);
+                        if (end > start)
                         {
-                            var start = Instant.FromDateTimeOffset(period.StartDateTimeOffset.Value);
-                            var end = Instant.FromDateTimeOffset(period.EndDateTimeOffset.Value);
-                            if (end > start)
-                            {
-                                results.Add(new Interval(start, end));
-                            }
+                            results.Add(new Interval(start, end));
                         }
                     }
                 }
             }
         }
 
-        // Also include confirmed local MeetMesh bookings (Phase 3 ready)
-        var localBookings = await db.Bookings
-            .AsNoTracking()
-            .Where(b => b.UserId == userId && b.Status == BookingStatus.Confirmed)
-            .Select(b => b.TimeSlot)
-            .ToListAsync(ct);
-
-        results.AddRange(localBookings.Where(slot => slot.Start < window.End && window.Start < slot.End));
         return results;
     }
 

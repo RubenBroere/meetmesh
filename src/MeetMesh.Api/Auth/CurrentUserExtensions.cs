@@ -28,14 +28,19 @@ public static class CurrentUserExtensions
             ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
             ?? throw new UnauthorizedAccessException("Authenticated principal is missing subject claim.");
 
-        var email = principal.FindFirst("email")?.Value
-            ?? principal.FindFirst(ClaimTypes.Email)?.Value
-            ?? $"{sub}@meetmesh.local";
+        var emailClaim = principal.FindFirst("email")?.Value
+            ?? principal.FindFirst(ClaimTypes.Email)?.Value;
+        var hasEmailClaim = !string.IsNullOrWhiteSpace(emailClaim);
+        var email = hasEmailClaim ? emailClaim! : $"{sub}@meetmesh.local";
+        var emailVerified = hasEmailClaim && string.Equals(
+            principal.FindFirst("email_verified")?.Value,
+            "true",
+            StringComparison.OrdinalIgnoreCase);
 
         var displayName = principal.FindFirst("name")?.Value
             ?? principal.FindFirst("preferred_username")?.Value
             ?? email;
 
-        return await KeycloakAuthExtensions.UpsertUserAsync(db, clock, sub, email, displayName, ct);
+        return await KeycloakAuthExtensions.UpsertUserAsync(db, clock, sub, email, displayName, emailVerified, ct);
     }
 }

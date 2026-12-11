@@ -9,7 +9,8 @@ Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker
 ## Features
 
 - **Multi-User Authentication via Keycloak (OIDC):** Each host signs in with their own Keycloak account and gets a strictly isolated workspace. The `/hangfire` job queue dashboard is restricted to users with the `meetmesh-admin` realm role.
-- **Selectable Google Calendars & Push Webhooks:** Connect Google Calendar independently from app login, pick which calendars (`CalendarList`) count toward busy conflicts, and receive per-calendar Google push notification watches (`/api/webhooks/google`) with automatic 12-hour watch renewal.
+- **Selectable Google Calendars & Push Webhooks:** Connect your real Google Calendar via OAuth 2.0 independently from Keycloak login, pick which calendars (`CalendarList`) count toward busy conflicts, and receive per-calendar Google push notification watches (`/api/webhooks/google`) with automatic 12-hour watch renewal.
+- **Subscribed URL Calendars (iCal / `.ics` / `webcal://`):** Subscribe to any public or secret iCalendar feed (Outlook, Apple iCloud, Fastmail, Nextcloud, Google secret ICS) alongside or instead of Google Calendar. Recurring events (`RRULE`), all-day events, and `TRANSP:TRANSPARENT` / `STATUS:CANCELLED` flags are parsed automatically via `Ical.Net`.
 - **NodaTime Availability Engine:** Evaluates candidate slots across IANA timezones (including DST transitions), buffer before/after windows, and configurable weekly working hours — with a per-poll **Respect working hours** toggle for evening/weekend social polls.
 - **Automated Poll Syncing (Hangfire + PostgreSQL):**
   - **LettuceMeet:** Queries and submits availability directly via GraphQL (`HttpClient`), with optional encrypted per-poll session tokens.
@@ -29,7 +30,7 @@ Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker
 | Backend API & Worker | .NET 10 (`net10.0`), ASP.NET Core Minimal APIs, Hangfire (`Hangfire.PostgreSql`) |
 | Database & Time | PostgreSQL 17, EF Core 10 (`Npgsql`), `NodaTime`, `btree_gist` |
 | Identity & Security | Keycloak 26 (OIDC), ASP.NET Core Data Protection (PostgreSQL key ring) |
-| Calendar & Connectors | `Google.Apis.Calendar.v3`, `HttpClient` (LettuceMeet GraphQL), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
+| Calendar & Connectors | `Google.Apis.Calendar.v3`, `Ical.Net` (RFC 5545 `.ics` feeds), `HttpClient` (LettuceMeet GraphQL), `Microsoft.Playwright` `1.65.2` (Datumprikker) |
 | Frontend | React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide Icons |
 | Testing | xUnit, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql` |
 
@@ -37,20 +38,23 @@ Connect your Google Calendars once, paste your **LettuceMeet** or **Datumprikker
 
 ## Quick Start (Docker Compose)
 
-Run the full stack locally (MeetMesh single-container app + PostgreSQL 17 + pre-seeded Keycloak dev realm) with mock Google Calendar and poll providers enabled:
+Run the full stack locally (MeetMesh single-container app + PostgreSQL 17 + pre-seeded Keycloak dev realm):
 
 ```bash
 docker compose up --build
 ```
+
+> **Where is the frontend?** The React SPA (`src/MeetMesh.Web`) is built inside Stage 1 of `Dockerfile` and bundled into `MeetMesh.Api/wwwroot`, so the `app` container serves **both the frontend UI and the `/api` backend** together at **http://localhost:8080** — no separate frontend container is needed. Re-run with `--build` whenever you change frontend or backend code.
 
 Once started:
 1. Open **http://localhost:8080** and click **Sign in with Keycloak**.
 2. Sign in with one of the pre-seeded dev accounts:
    - **`alice` / `alice`** — Admin (`meetmesh-admin` role, has access to `/hangfire`)
    - **`bob` / `bob`** — Standard host user (isolated workspace, `/hangfire` returns `403 Forbidden`)
-3. Go to **Google Calendars** and click **Connect Mock Google Calendar**.
-4. Go to **Synced Polls** and click one of the **Dev test URLs** (including `Simulate Error`, `Simulate CAPTCHA`, and `Simulate Expired`) to test syncing, failure alerts, one-click **Retry Sync**, and auto-archiving.
-5. Add mock busy blocks on the **Google Calendars** tab and click **Simulate Calendar Webhook** to trigger live re-syncs.
+3. Go to **Calendars** and either:
+   - Connect your **Google Calendar** via OAuth 2.0 (after setting `Google__ClientId` and `Google__ClientSecret`), **or**
+   - Subscribe to any **URL Calendar** (`https://...ics` or `webcal://...` feed from Outlook, iCloud, Fastmail, Nextcloud, or Google secret ICS).
+4. Go to **Synced Polls** and paste a LettuceMeet or Datumprikker link to start auto-syncing.
 
 > Keycloak admin console is available locally at **http://localhost:8081** (`admin` / `admin`).
 
@@ -103,6 +107,6 @@ cd src/MeetMesh.Web && npm run build
 
 - [Architecture & Data Model](docs/architecture.md) — Solution structure, database schema, `tstzrange` exclusion constraint, `NodaTime` engine, and Hangfire queues.
 - [Authentication & Google Calendar Setup](docs/authentication-and-google-setup.md) — Production Keycloak OIDC setup, Hangfire RBAC, Google Cloud OAuth 2.0 credentials, and push webhooks.
-- [Poll Connectors (LettuceMeet & Datumprikker)](docs/poll-connectors.md) — GraphQL sync behavior, Playwright browser pool, Datumprikker 3-state mapping, anti-bot handling, and dev/mock test triggers.
+- [Poll Connectors (LettuceMeet & Datumprikker)](docs/poll-connectors.md) — GraphQL sync behavior, Playwright browser pool, Datumprikker 3-state mapping, and anti-bot handling.
 - [API Reference](docs/api-reference.md) — Complete HTTP endpoint reference for auth, calendars, polls, settings, webhooks, and health checks.
 - [Production Deployment](docs/deployment.md) — Single-container Docker build, reverse-proxy `ForwardedHeaders`, environment variables, failure webhooks, and hosting tips (Railway, Fly.io, VPS).

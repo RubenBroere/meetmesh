@@ -149,44 +149,6 @@ namespace MeetMesh.Core.Migrations
                     b.ToTable("booking_links", (string)null);
                 });
 
-            modelBuilder.Entity("MeetMesh.Core.Entities.MockBusyEvent", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid")
-                        .HasColumnName("id");
-
-                    b.Property<string>("CalendarId")
-                        .IsRequired()
-                        .HasMaxLength(320)
-                        .HasColumnType("character varying(320)")
-                        .HasColumnName("calendar_id");
-
-                    b.Property<Instant>("CreatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("created_at");
-
-                    b.Property<Interval>("TimeSlot")
-                        .HasColumnType("tstzrange")
-                        .HasColumnName("time_slot");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("title");
-
-                    b.Property<Guid>("UserId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("user_id");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("UserId");
-
-                    b.ToTable("mock_busy_events", (string)null);
-                });
-
             modelBuilder.Entity("MeetMesh.Core.Entities.MonitoredCalendar", b =>
                 {
                     b.Property<Guid>("Id")
@@ -302,6 +264,72 @@ namespace MeetMesh.Core.Migrations
                     b.HasIndex("SyncedPollId", "StartedAt");
 
                     b.ToTable("poll_sync_attempts", (string)null);
+                });
+
+            modelBuilder.Entity("MeetMesh.Core.Entities.SubscribedCalendar", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Instant>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ETag")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("etag");
+
+                    b.Property<string>("FeedUrl")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("feed_url");
+
+                    b.Property<bool>("IsEnabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_enabled");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("last_error");
+
+                    b.Property<int>("LastEventCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("last_event_count");
+
+                    b.Property<string>("LastModifiedHeader")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("last_modified_header");
+
+                    b.Property<Instant?>("LastSyncedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_synced_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<Instant>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "FeedUrl")
+                        .IsUnique();
+
+                    b.ToTable("subscribed_calendars", (string)null);
                 });
 
             modelBuilder.Entity("MeetMesh.Core.Entities.SyncedPoll", b =>
@@ -602,17 +630,6 @@ namespace MeetMesh.Core.Migrations
                     b.Navigation("User");
                 });
 
-            modelBuilder.Entity("MeetMesh.Core.Entities.MockBusyEvent", b =>
-                {
-                    b.HasOne("MeetMesh.Core.Entities.User", "User")
-                        .WithMany("MockBusyEvents")
-                        .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("User");
-                });
-
             modelBuilder.Entity("MeetMesh.Core.Entities.MonitoredCalendar", b =>
                 {
                     b.HasOne("MeetMesh.Core.Entities.UserConnection", "UserConnection")
@@ -633,6 +650,17 @@ namespace MeetMesh.Core.Migrations
                         .IsRequired();
 
                     b.Navigation("SyncedPoll");
+                });
+
+            modelBuilder.Entity("MeetMesh.Core.Entities.SubscribedCalendar", b =>
+                {
+                    b.HasOne("MeetMesh.Core.Entities.User", "User")
+                        .WithMany("SubscribedCalendars")
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("MeetMesh.Core.Entities.SyncedPoll", b =>
@@ -686,9 +714,9 @@ namespace MeetMesh.Core.Migrations
 
                     b.Navigation("Connection");
 
-                    b.Navigation("MockBusyEvents");
-
                     b.Navigation("Settings");
+
+                    b.Navigation("SubscribedCalendars");
 
                     b.Navigation("SyncedPolls");
                 });

@@ -39,15 +39,14 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAvailabilityEngine, AvailabilityEngine>();
         services.AddScoped<ITokenProtector, DataProtectionTokenProtector>();
 
-        var useMock = configuration.GetValue<bool>($"{MeetMeshOptions.SectionName}:UseMockProviders");
-        if (useMock)
+        services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
+
+        services.AddHttpClient<ISubscribedCalendarService, SubscribedCalendarService>(client =>
         {
-            services.AddScoped<ICalendarProvider, MockCalendarProvider>();
-        }
-        else
-        {
-            services.AddScoped<ICalendarProvider, GoogleCalendarProvider>();
-        }
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+
+        services.AddScoped<IBusyIntervalService, BusyIntervalService>();
 
         return services;
     }

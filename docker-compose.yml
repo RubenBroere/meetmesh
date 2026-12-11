@@ -16,7 +16,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: Host=db;Port=5432;Database=${POSTGRES_DB:-meetmesh};Username=${POSTGRES_USER:-meetmesh};Password=${POSTGRES_PASSWORD:-meetmesh}
       MeetMesh__PublicBaseUrl: ${MeetMesh__PublicBaseUrl:-http://localhost:8080}
-      MeetMesh__UseMockProviders: ${MeetMesh__UseMockProviders:-true}
+      MeetMesh__AllowPrivateCalendarFeeds: ${MeetMesh__AllowPrivateCalendarFeeds:-false}
       MeetMesh__MaxConcurrentBrowserJobs: ${MeetMesh__MaxConcurrentBrowserJobs:-2}
       Keycloak__Authority: ${Keycloak__Authority:-http://localhost:8081/realms/meetmesh}
       Keycloak__MetadataAddress: ${Keycloak__MetadataAddress:-http://keycloak:8080/realms/meetmesh/.well-known/openid-configuration}

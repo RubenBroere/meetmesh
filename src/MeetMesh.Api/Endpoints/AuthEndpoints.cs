@@ -47,15 +47,13 @@ public static class AuthEndpoints
             MeetMeshDbContext db,
             IClock clock,
             IOptions<KeycloakOptions> keycloakOptions,
-            IOptions<MeetMeshOptions> meetMeshOptions,
             CancellationToken ct) =>
         {
             if (principal.Identity?.IsAuthenticated != true)
             {
                 return Results.Ok(new
                 {
-                    authenticated = false,
-                    useMockProviders = meetMeshOptions.Value.UseMockProviders
+                    authenticated = false
                 });
             }
 
@@ -65,7 +63,6 @@ public static class AuthEndpoints
             return Results.Ok(new
             {
                 authenticated = true,
-                useMockProviders = meetMeshOptions.Value.UseMockProviders,
                 user = new
                 {
                     id = user.Id,

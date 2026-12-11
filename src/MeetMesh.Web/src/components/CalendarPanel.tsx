@@ -1,27 +1,37 @@
 import { useState } from 'react';
-import { Calendar, CheckCircle2, Plus, Radio, RefreshCw, Trash2, Unplug, Zap } from 'lucide-react';
+import {
+  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  Globe,
+  Plus,
+  Radio,
+  RefreshCw,
+  Trash2,
+  Unplug,
+} from 'lucide-react';
 import { api } from '../api';
-import type { CalendarConnectionSummary, MockBusyEventDto } from '../types';
+import type { CalendarConnectionSummary, SubscribedCalendarDto } from '../types';
 
 interface Props {
   summary: CalendarConnectionSummary | null;
-  useMockProviders: boolean;
-  mockEvents: MockBusyEventDto[];
+  oauthError: string | null;
   onChanged: () => Promise<void>;
 }
 
-export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged }: Props) {
+export function CalendarPanel({ summary, oauthError, onChanged }: Props) {
   const [selectedIds, setSelectedIds] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Dev busy event form state
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const [eventTitle, setEventTitle] = useState('Client Call');
-  const [eventCalendarId, setEventCalendarId] = useState('primary');
-  const [eventStart, setEventStart] = useState(`${tomorrow}T14:00:00Z`);
-  const [eventEnd, setEventEnd] = useState(`${tomorrow}T15:00:00Z`);
+  // URL Calendar subscription form
+  const [subName, setSubName] = useState('');
+  const [subUrl, setSubUrl] = useState('');
+  const [subBusy, setSubBusy] = useState(false);
+  const [subMessage, setSubMessage] = useState<string | null>(null);
+  const [subError, setSubError] = useState<string | null>(null);
+  const [syncingSubId, setSyncingSubId] = useState<string | null>(null);
 
   const effectiveSelected =
     selectedIds ?? summary?.calendars.filter((c) => c.isEnabled).map((c) => c.googleCalendarId) ?? [];
@@ -33,22 +43,21 @@ export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged
     setSelectedIds(Array.from(set));
   };
 
-  const handleConnect = async () => {
+  const handleConnectGoogle = () => {
+    window.location.href = '/api/calendars/connect';
+  };
+
+  const handleRefreshGoogleList = async () => {
+    setBusy(true);
     setError(null);
     setMessage(null);
-    if (!useMockProviders) {
-      window.location.href = '/api/calendars/connect';
-      return;
-    }
-
-    setBusy(true);
     try {
-      await api.connectMockCalendar();
+      await api.refreshCalendars();
       setSelectedIds(null);
       await onChanged();
-      setMessage('Connected mock Google Calendar with sample calendars and push watch channels.');
+      setMessage('Refreshed calendar list from Google.');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to connect calendar.');
+      setError(e instanceof Error ? e.message : 'Failed to refresh calendars.');
     } finally {
       setBusy(false);
     }
@@ -62,7 +71,7 @@ export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged
       await api.updateCalendarSelection(effectiveSelected);
       setSelectedIds(null);
       await onChanged();
-      setMessage('Monitored calendars saved and active polls queued for re-sync.');
+      setMessage('Monitored Google calendars saved and active polls queued for re-sync.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to update calendars.');
     } finally {
@@ -101,87 +110,112 @@ export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged
     }
   };
 
-  const handleAddMockEvent = async (e: React.FormEvent) => {
+  const handleSubscribeUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
-    setError(null);
-    setMessage(null);
+    setSubBusy(true);
+    setSubError(null);
+    setSubMessage(null);
     try {
-      await api.createMockBusyEvent({
-        calendarId: eventCalendarId,
-        title: eventTitle,
-        startIso: eventStart,
-        endIso: eventEnd,
+      const created = await api.createSubscription({
+        name: subName.trim(),
+        feedUrl: subUrl.trim(),
       });
+      setSubName('');
+      setSubUrl('');
       await onChanged();
-      setMessage('Mock busy event added. Click "Simulate Calendar Webhook" to trigger auto-sync.');
+      setSubMessage(
+        `Subscribed to "${created.name}" (${created.lastEventCount} events parsed) and queued active polls for re-sync.`,
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add busy event.');
+      setSubError(err instanceof Error ? err.message : 'Could not subscribe to calendar URL.');
     } finally {
-      setBusy(false);
+      setSubBusy(false);
     }
   };
 
-  const handleDeleteMockEvent = async (id: string) => {
-    setBusy(true);
+  const handleToggleSubscription = async (sub: SubscribedCalendarDto) => {
+    setSubError(null);
     try {
-      await api.deleteMockBusyEvent(id);
+      await api.updateSubscription(sub.id, { isEnabled: !sub.isEnabled });
       await onChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete busy event.');
-    } finally {
-      setBusy(false);
+      setSubError(err instanceof Error ? err.message : 'Failed to update subscription.');
     }
   };
 
-  const handleSimulateWebhook = async () => {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
+  const handleSyncSubscription = async (subId: string) => {
+    setSyncingSubId(subId);
+    setSubError(null);
+    setSubMessage(null);
     try {
-      const res = await api.simulateCalendarWebhook();
+      const updated = await api.syncSubscription(subId);
       await onChanged();
-      setMessage(`Simulated Google push notification — enqueued ${res.triggeredPolls} active poll(s).`);
+      if (updated.lastError) {
+        setSubError(`Feed error on "${updated.name}": ${updated.lastError}`);
+      } else {
+        setSubMessage(`Refreshed "${updated.name}" (${updated.lastEventCount} events parsed).`);
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to simulate webhook.');
+      setSubError(err instanceof Error ? err.message : 'Failed to refresh subscription.');
     } finally {
-      setBusy(false);
+      setSyncingSubId(null);
     }
   };
+
+  const handleDeleteSubscription = async (subId: string) => {
+    setSubError(null);
+    try {
+      await api.deleteSubscription(subId);
+      await onChanged();
+    } catch (err) {
+      setSubError(err instanceof Error ? err.message : 'Failed to delete subscription.');
+    }
+  };
+
+  const subscriptions = summary?.subscriptions ?? [];
 
   return (
     <div className="space-y-6">
+      {/* Section 1: Google Calendar OAuth */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
               <Calendar className="h-5 w-5 text-indigo-400" />
-              Google Calendar Connection
+              Google Calendar (OAuth 2.0)
             </h2>
             <p className="mt-1 text-sm text-slate-400">
-              Select which Google Calendars count toward busy conflicts. Enabled calendars receive push watches for instant poll re-syncs.
+              Connect your Google account and select which calendars count toward busy conflicts. Enabled calendars receive push watches for instant poll re-syncs.
             </p>
           </div>
 
           {!summary?.isConnected ? (
             <button
               type="button"
-              disabled={busy}
-              onClick={handleConnect}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
+              onClick={handleConnectGoogle}
+              className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500"
             >
               <Calendar className="h-4 w-4" />
-              {useMockProviders ? 'Connect Mock Google Calendar' : 'Connect Google Calendar'}
+              Connect Google Calendar
             </button>
           ) : (
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={busy}
+                onClick={handleRefreshGoogleList}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
+                Refresh List
+              </button>
+              <button
+                type="button"
+                disabled={busy}
                 onClick={handleRenewWatches}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-slate-200 hover:bg-slate-700 disabled:opacity-50"
               >
-                <RefreshCw className="h-4 w-4" />
+                <Radio className="h-4 w-4" />
                 Renew Watches
               </button>
               <button
@@ -197,6 +231,11 @@ export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged
           )}
         </div>
 
+        {oauthError && (
+          <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300">
+            Google Calendar connection failed: {oauthError}
+          </div>
+        )}
         {message && (
           <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-300">
             {message}
@@ -275,104 +314,141 @@ export function CalendarPanel({ summary, useMockProviders, mockEvents, onChanged
         )}
       </section>
 
-      {useMockProviders && summary?.isConnected && (
-        <section className="rounded-xl border border-amber-500/30 bg-amber-950/15 p-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h3 className="flex items-center gap-2 text-base font-semibold text-amber-200">
-                <Zap className="h-4 w-4 text-amber-400" />
-                Dev Mode: Mock Calendar Busy Events & Webhook Simulator
-              </h3>
-              <p className="mt-1 text-xs text-amber-200/70">
-                Add or remove busy blocks on your mock calendars, then trigger a simulated Google Calendar push notification.
-              </p>
-            </div>
+      {/* Section 2: Subscribed URL Calendars (.ics / webcal://) */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+        <div>
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-white">
+            <Globe className="h-5 w-5 text-indigo-400" />
+            Subscribed URL Calendars (iCal / .ics)
+          </h2>
+          <p className="mt-1 text-sm text-slate-400">
+            Subscribe to any public or secret iCalendar feed (<code className="text-slate-300">https://...ics</code> or{' '}
+            <code className="text-slate-300">webcal://...</code>) from Outlook, Apple iCloud, Fastmail, Nextcloud, or Google secret ICS URLs. Busy events from enabled feeds are merged into your availability checks.
+          </p>
+        </div>
+
+        <form onSubmit={handleSubscribeUrl} className="mt-4 grid gap-3 sm:grid-cols-12">
+          <div className="sm:col-span-4">
+            <label className="mb-1 block text-xs font-medium text-slate-300">Calendar Name</label>
+            <input
+              type="text"
+              value={subName}
+              onChange={(e) => setSubName(e.target.value)}
+              placeholder="e.g. Work Outlook, Apple iCloud"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              required
+            />
+          </div>
+          <div className="sm:col-span-6">
+            <label className="mb-1 block text-xs font-medium text-slate-300">iCalendar Feed URL</label>
+            <input
+              type="text"
+              value={subUrl}
+              onChange={(e) => setSubUrl(e.target.value)}
+              placeholder="https://calendar.example.com/feed.ics or webcal://..."
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-indigo-500 focus:outline-none"
+              required
+            />
+          </div>
+          <div className="flex items-end sm:col-span-2">
             <button
-              type="button"
-              disabled={busy}
-              onClick={handleSimulateWebhook}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+              type="submit"
+              disabled={subBusy}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
             >
-              <Zap className="h-4 w-4" />
-              Simulate Calendar Webhook
+              <Plus className="h-4 w-4" />
+              {subBusy ? 'Adding…' : 'Subscribe'}
             </button>
           </div>
+        </form>
 
-          <form onSubmit={handleAddMockEvent} className="mt-4 grid gap-3 sm:grid-cols-4">
-            <input
-              type="text"
-              value={eventTitle}
-              onChange={(e) => setEventTitle(e.target.value)}
-              placeholder="Event title"
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-              required
-            />
-            <select
-              value={eventCalendarId}
-              onChange={(e) => setEventCalendarId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            >
-              {summary.calendars.map((c) => (
-                <option key={c.googleCalendarId} value={c.googleCalendarId}>
-                  {c.summary}
-                </option>
-              ))}
-            </select>
-            <input
-              type="text"
-              value={eventStart}
-              onChange={(e) => setEventStart(e.target.value)}
-              placeholder="Start ISO UTC"
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white"
-              required
-            />
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={eventEnd}
-                onChange={(e) => setEventEnd(e.target.value)}
-                placeholder="End ISO UTC"
-                className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 font-mono text-xs text-white"
-                required
-              />
-              <button
-                type="submit"
-                disabled={busy}
-                className="inline-flex shrink-0 items-center rounded-lg bg-slate-800 px-3 py-2 text-sm text-white hover:bg-slate-700"
-                title="Add busy block"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-          </form>
+        {subMessage && (
+          <div className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5 text-sm text-emerald-300">
+            {subMessage}
+          </div>
+        )}
+        {subError && (
+          <div className="mt-4 rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2.5 text-sm text-rose-300">
+            {subError}
+          </div>
+        )}
 
-          {mockEvents.length > 0 && (
-            <ul className="mt-4 divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-slate-950/60">
-              {mockEvents.map((ev) => (
-                <li key={ev.id} className="flex items-center justify-between px-3.5 py-2.5 text-sm">
-                  <div>
-                    <span className="font-medium text-slate-100">{ev.title}</span>
-                    <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[11px] text-slate-400">
-                      {ev.calendarId}
-                    </span>
-                    <div className="font-mono text-xs text-slate-400">
-                      {ev.start} → {ev.end}
+        {subscriptions.length === 0 ? (
+          <div className="mt-5 rounded-lg border border-dashed border-slate-800 py-8 text-center text-sm text-slate-500">
+            No URL calendars subscribed yet. Add an <code className="text-slate-400">.ics</code> or{' '}
+            <code className="text-slate-400">webcal://</code> link above to include external calendars alongside (or instead of) Google Calendar.
+          </div>
+        ) : (
+          <div className="mt-5 divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/50">
+            {subscriptions.map((sub) => {
+              const isRefreshing = syncingSubId === sub.id;
+              return (
+                <div
+                  key={sub.id}
+                  className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="flex min-w-0 items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={sub.isEnabled}
+                      onChange={() => handleToggleSubscription(sub)}
+                      className="mt-1 h-4 w-4 rounded border-slate-600 bg-slate-800 text-indigo-500 focus:ring-indigo-500"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-medium text-slate-100">{sub.name}</span>
+                        {sub.lastError ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300 ring-1 ring-rose-500/30">
+                            <AlertCircle className="h-3 w-3" />
+                            Fetch Error
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                            {sub.lastEventCount} events
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate font-mono text-xs text-slate-500" title={sub.feedUrl}>
+                        {sub.feedUrl}
+                      </div>
+                      {sub.lastError ? (
+                        <p className="mt-1 text-xs text-rose-300">{sub.lastError}</p>
+                      ) : (
+                        sub.lastSyncedAt && (
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            Last fetched {new Date(sub.lastSyncedAt).toLocaleString()}
+                          </p>
+                        )
+                      )}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteMockEvent(ev.id)}
-                    className="rounded p-1.5 text-slate-400 hover:bg-rose-950/50 hover:text-rose-300"
-                    title="Delete busy event"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isRefreshing}
+                      onClick={() => handleSyncSubscription(sub.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+                      title="Refresh iCalendar feed now"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSubscription(sub.id)}
+                      className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300"
+                      title="Remove subscription"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
     </div>
   );
 }

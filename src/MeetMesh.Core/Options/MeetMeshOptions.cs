@@ -5,10 +5,10 @@ public sealed class MeetMeshOptions
     public const string SectionName = "MeetMesh";
 
     public string PublicBaseUrl { get; set; } = "http://localhost:8080";
-    public bool UseMockProviders { get; set; } = false;
     public int MaxConcurrentBrowserJobs { get; set; } = 2;
     public int PeriodicSyncIntervalMinutes { get; set; } = 30;
     public bool AllowPrivateFailureWebhooks { get; set; } = false;
+    public bool AllowPrivateCalendarFeeds { get; set; } = false;
 }
 
 public sealed class KeycloakOptions

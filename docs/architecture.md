@@ -24,7 +24,6 @@ flowchart LR
     subgraph Worker["MeetMesh.SyncWorker"]
         LM["LettuceMeetConnector\n(HttpClient + GraphQL)"]
         DP["DatumprikkerConnector\n(Playwright Chromium Pool)"]
-        Mock["MockPollConnector\n(Dev Mode)"]
         Alert["FailureWebhookNotifier"]
     end
 
@@ -38,7 +37,6 @@ flowchart LR
     Avail --> DB
     HF --> LM
     HF --> DP
-    HF --> Mock
     HF --> Alert
 ```
 
@@ -48,8 +46,8 @@ flowchart LR
 
 | Project | Responsibility |
 | --- | --- |
-| `src/MeetMesh.Core` | EF Core `MeetMeshDbContext`, PostgreSQL migrations, `NodaTime` `AvailabilityEngine`, `ITokenProtector` (ASP.NET Core Data Protection), `PollUrlParser`, `GoogleCalendarProvider`, and `MockCalendarProvider`. |
-| `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `LettuceMeetConnector`, `DatumprikkerConnector`, `PlaywrightBrowserPool`, `MockPollConnector`, and SSRF-safe `FailureWebhookNotifier`. |
+| `src/MeetMesh.Core` | EF Core `MeetMeshDbContext`, PostgreSQL migrations, `NodaTime` `AvailabilityEngine`, `ITokenProtector` (ASP.NET Core Data Protection), `OutboundUrlValidator`, `PollUrlParser`, `GoogleCalendarProvider`, `IcsCalendarParser`, `SubscribedCalendarService`, and `BusyIntervalService`. |
+| `src/MeetMesh.SyncWorker` | Hangfire configuration (`Hangfire.PostgreSql`), `PollSyncJob`, `WebhookRenewalJob`, `PeriodicPollSyncJob`, `LettuceMeetConnector`, `DatumprikkerConnector`, `PlaywrightBrowserPool`, and SSRF-safe `FailureWebhookNotifier`. |
 | `src/MeetMesh.Api` | ASP.NET Core Minimal APIs, Keycloak OIDC + Cookie auth, Google Calendar OAuth callbacks, `/api/webhooks/google`, Hangfire dashboard (`/hangfire`), `/health`, and SPA static file hosting. |
 | `src/MeetMesh.Web` | React 19 + TypeScript + Vite + Tailwind CSS v4 host dashboard. |
 | `tests/MeetMesh.Core.Tests` | Unit tests for `AvailabilityEngine`, DST handling, URL parsing, SSRF IP filtering, and `LettuceMeetConnector`. |
@@ -70,7 +68,7 @@ All domain tables use snake_case naming and `NodaTime` temporal mappings (`Insta
 - **`poll_sync_attempts`**: Audit history of each sync execution (timestamps, status, slots evaluated/available/maybe, error diagnostics).
 - **`booking_links` & `bookings`** *(Phase 3 foundation)*: Stores shareable link rules (`slug`, `allowed_durations`, buffers, `expires_at`, `max_uses`, `current_uses`) and booked `tstzrange` intervals.
 - **`data_protection_keys`**: Persists the ASP.NET Core Data Protection key ring in PostgreSQL so encrypted OAuth and poll tokens remain readable across container restarts.
-- **`mock_busy_events`**: Stores user-created mock busy intervals when `MeetMesh:UseMockProviders=true`.
+- **`subscribed_calendars`**: User-subscribed iCalendar URL feeds (`name`, `feed_url`, `is_enabled`, `etag`, `last_modified_header`, `last_synced_at`, `last_event_count`, `last_error`) parsed via `Ical.Net` and merged into busy checks alongside Google Calendar.
 - **`hangfire.*`**: Separate schema automatically provisioned by `Hangfire.PostgreSql`.
 
 ### Double-Booking Prevention (`tstzrange` Exclusion Constraint)
@@ -96,7 +94,10 @@ On startup, `DatabaseMigrationExtensions.ApplyMigrationsWithAdvisoryLockAsync()`
 
 `MeetMesh.Core.Availability.AvailabilityEngine` performs all interval math in UTC `NodaTime.Instant` / `Interval` values and projects into the host's IANA `DateTimeZone` for working-hours evaluation:
 
-1. Merges raw busy intervals (from Google `FreeBusy` across enabled `MonitoredCalendars` plus confirmed local `Bookings`).
+1. Aggregates raw busy intervals via `IBusyIntervalService` across:
+   - Google Calendar `FreeBusy` API (all enabled `MonitoredCalendars`),
+   - Enabled `SubscribedCalendars` (RFC 5545 `.ics` / `webcal://` feeds parsed with `Ical.Net`, skipping `STATUS:CANCELLED` and `TRANSP:TRANSPARENT`), and
+   - Confirmed local MeetMesh `Bookings`.
 2. Expands busy intervals by `[-BufferBeforeMinutes, +BufferAfterMinutes]` and merges overlaps.
 3. Classifies every candidate slot into one of four states:
    - `BusyConflict` — directly overlaps a busy calendar interval.

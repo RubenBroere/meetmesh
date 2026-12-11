@@ -12,8 +12,8 @@ public sealed class User
 
     public UserConnection? Connection { get; set; }
     public UserSettings? Settings { get; set; }
+    public ICollection<SubscribedCalendar> SubscribedCalendars { get; set; } = [];
     public ICollection<BookingLink> BookingLinks { get; set; } = [];
     public ICollection<Booking> Bookings { get; set; } = [];
     public ICollection<SyncedPoll> SyncedPolls { get; set; } = [];
-    public ICollection<MockBusyEvent> MockBusyEvents { get; set; } = [];
 }

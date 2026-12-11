@@ -18,7 +18,6 @@ import { SettingsPanel } from './components/SettingsPanel';
 import type {
   AuthState,
   CalendarConnectionSummary,
-  MockBusyEventDto,
   SyncedPollDto,
   UserSettingsDto,
 } from './types';
@@ -31,11 +30,11 @@ export function App() {
   const [polls, setPolls] = useState<SyncedPollDto[]>([]);
   const [calendars, setCalendars] = useState<CalendarConnectionSummary | null>(null);
   const [settings, setSettings] = useState<UserSettingsDto | null>(null);
-  const [mockEvents, setMockEvents] = useState<MockBusyEventDto[]>([]);
   const [retryingIds, setRetryingIds] = useState<Set<string>>(new Set());
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [oauthError, setOauthError] = useState<string | null>(null);
 
-  const loadWorkspace = useCallback(async (isMock: boolean) => {
+  const loadWorkspace = useCallback(async () => {
     try {
       const [pollsRes, calRes, settingsRes] = await Promise.all([
         api.getPolls(true),
@@ -45,17 +44,24 @@ export function App() {
       setPolls(pollsRes);
       setCalendars(calRes);
       setSettings(settingsRes);
-
-      if (isMock) {
-        const eventsRes = await api.getMockBusyEvents();
-        setMockEvents(eventsRes);
-      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Failed to load workspace data.');
     }
   }, []);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const calErr = params.get('calendarError');
+    const calStatus = params.get('calendar');
+    if (calErr) {
+      setOauthError(calErr);
+      setActiveTab('calendars');
+      window.history.replaceState({}, '', '/');
+    } else if (calStatus === 'connected') {
+      setActiveTab('calendars');
+      window.history.replaceState({}, '', '/');
+    }
+
     let active = true;
     api
       .getMe()
@@ -63,7 +69,7 @@ export function App() {
         if (!active) return;
         setAuth(state);
         if (state.authenticated) {
-          await loadWorkspace(state.useMockProviders);
+          await loadWorkspace();
         }
       })
       .catch((err) => {
@@ -83,7 +89,7 @@ export function App() {
   useEffect(() => {
     if (!auth?.authenticated || !hasInFlightPolls) return;
     const timer = window.setInterval(() => {
-      void loadWorkspace(auth.useMockProviders);
+      void loadWorkspace();
     }, 2500);
     return () => window.clearInterval(timer);
   }, [auth, hasInFlightPolls, loadWorkspace]);
@@ -93,7 +99,7 @@ export function App() {
     try {
       await api.retrySyncPoll(pollId);
       if (auth?.authenticated) {
-        await loadWorkspace(auth.useMockProviders);
+        await loadWorkspace();
       }
     } finally {
       setRetryingIds((prev) => {
@@ -144,7 +150,7 @@ export function App() {
 
           <p className="text-sm leading-relaxed text-slate-300">
             Keep your <span className="font-medium text-white">LettuceMeet</span> and{' '}
-            <span className="font-medium text-white">Datumprikker</span> availability mirrored with your Google Calendar automatically.
+            <span className="font-medium text-white">Datumprikker</span> availability mirrored with your Google Calendar and subscribed iCalendar (<code className="text-indigo-300">.ics</code>) feeds automatically.
           </p>
 
           <a
@@ -154,20 +160,14 @@ export function App() {
             <LogIn className="h-4 w-4" />
             Sign in with Keycloak
           </a>
-
-          {auth.useMockProviders && (
-            <div className="mt-6 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3.5 text-xs text-amber-200/90">
-              <div className="font-semibold text-amber-300">Dev Mode Active (Mock Calendar & Polls)</div>
-              <p className="mt-1 text-amber-200/80">
-                Pre-seeded Keycloak users: <code className="text-white">alice / alice</code> (admin, Hangfire access) or{' '}
-                <code className="text-white">bob / bob</code> (host user).
-              </p>
-            </div>
-          )}
         </div>
       </div>
     );
   }
+
+  const hasAnyCalendarSource =
+    calendars !== null &&
+    (calendars.isConnected || calendars.subscriptions.some((s) => s.isEnabled));
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100">
@@ -180,11 +180,6 @@ export function App() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-bold tracking-tight text-white">MeetMesh</span>
-                {auth.useMockProviders && (
-                  <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-amber-300 uppercase">
-                    Mock Mode
-                  </span>
-                )}
               </div>
               <p className="text-xs text-slate-400">{auth.user.email}</p>
             </div>
@@ -225,10 +220,11 @@ export function App() {
           onRetry={handleRetrySync}
         />
 
-        {calendars && !calendars.isConnected && (
+        {calendars && !hasAnyCalendarSource && (
           <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-indigo-500/30 bg-indigo-950/25 p-4 sm:flex-row sm:items-center">
             <div className="text-sm text-indigo-200">
-              <strong className="text-white">Connect Google Calendar</strong> to enable automatic free/busy syncing for your LettuceMeet and Datumprikker polls.
+              <strong className="text-white">Connect a calendar</strong> (Google Calendar OAuth or a subscribed{' '}
+              <code className="text-indigo-300">.ics</code> URL) to enable automatic free/busy syncing for your polls.
             </div>
             <button
               type="button"
@@ -246,7 +242,7 @@ export function App() {
             {(
               [
                 ['polls', 'Synced Polls', Link2],
-                ['calendars', 'Google Calendars', Calendar],
+                ['calendars', 'Calendars', Calendar],
                 ['settings', 'Working Hours & Alerts', Settings],
               ] as const
             ).map(([key, label, Icon]) => (
@@ -277,26 +273,24 @@ export function App() {
             polls={polls}
             defaultName={auth.user.displayName}
             defaultEmail={auth.user.email}
-            useMockProviders={auth.useMockProviders}
             retryingIds={retryingIds}
             onRetry={handleRetrySync}
-            onChanged={() => loadWorkspace(auth.useMockProviders)}
+            onChanged={loadWorkspace}
           />
         )}
 
         {activeTab === 'calendars' && (
           <CalendarPanel
             summary={calendars}
-            useMockProviders={auth.useMockProviders}
-            mockEvents={mockEvents}
-            onChanged={() => loadWorkspace(auth.useMockProviders)}
+            oauthError={oauthError}
+            onChanged={loadWorkspace}
           />
         )}
 
         {activeTab === 'settings' && settings && (
           <SettingsPanel
             settings={settings}
-            onSaved={() => loadWorkspace(auth.useMockProviders)}
+            onSaved={loadWorkspace}
           />
         )}
       </main>

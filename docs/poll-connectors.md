@@ -42,18 +42,3 @@ MeetMesh uses **full-mirror sync semantics**: every time a poll sync runs, MeetM
 | --- | --- | --- |
 | `Respect working hours` | `true` | When `true`, slots outside your weekly working hours (in your IANA timezone) are marked unavailable. Turn `false` for evening/weekend social polls so only Google Calendar busy conflicts are checked. |
 | `Mark buffer overlaps as "If needed"` *(Datumprikker only)* | `false` | Maps slots that are free of direct calendar conflicts—but overlap your before/after buffer—to Datumprikker's **"If needed" (Maybe)** option instead of Unavailable. |
-
----
-
-## Dev / Mock Mode (`MeetMesh:UseMockProviders=true`)
-
-When `MeetMesh__UseMockProviders=true`, `MockPollConnector` handles both LettuceMeet and Datumprikker URLs using realistic multi-day candidate grids evaluated through the **real** `NodaTime` `AvailabilityEngine` against your mock Google Calendar busy events.
-
-Include any of these keywords in a pasted URL to deterministically test failure and lifecycle paths:
-
-| URL Keyword | Simulated Outcome |
-| --- | --- |
-| *(normal URL)* | Evaluates 3 days of daytime + evening slots via `AvailabilityEngine` → `Synced` |
-| `simulate-error` | Returns `Failed` (`SelectorMismatch` / `SchemaChanged`), triggers failure alert banner & webhook |
-| `simulate-captcha` | Returns `ActionRequired` (`AntiBotChallenge`), skips Hangfire retry |
-| `simulate-expired` | Returns `Archived` with past `LatestCandidateEndAt` |

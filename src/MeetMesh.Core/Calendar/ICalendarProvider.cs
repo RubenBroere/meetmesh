@@ -3,11 +3,22 @@ using NodaTime;
 
 namespace MeetMesh.Core.Calendar;
 
+public sealed record SubscribedCalendarDto(
+    Guid Id,
+    string Name,
+    string FeedUrl,
+    bool IsEnabled,
+    Instant? LastSyncedAt,
+    int LastEventCount,
+    string? LastError,
+    Instant CreatedAt);
+
 public sealed record CalendarConnectionSummary(
     bool IsConnected,
     string? GoogleEmail,
     Instant? ConnectedAt,
-    IReadOnlyList<MonitoredCalendarDto> Calendars);
+    IReadOnlyList<MonitoredCalendarDto> Calendars,
+    IReadOnlyList<SubscribedCalendarDto> Subscriptions);
 
 public sealed record MonitoredCalendarDto(
     Guid Id,
@@ -20,7 +31,6 @@ public sealed record MonitoredCalendarDto(
 
 public interface ICalendarProvider
 {
-    bool IsMock { get; }
     Uri BuildAuthorizationUrl(string state, Uri redirectUri);
 
     Task<UserConnection> CompleteAuthorizationAsync(

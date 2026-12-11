@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using NodaTime;
+using Npgsql;
 
 namespace MeetMesh.Api.Auth;
 
@@ -111,9 +112,14 @@ public static class KeycloakAuthExtensions
                         return;
                     }
 
-                    var email = identity.FindFirst("email")?.Value
-                        ?? identity.FindFirst(ClaimTypes.Email)?.Value
-                        ?? $"{sub}@meetmesh.local";
+                    var emailClaim = identity.FindFirst("email")?.Value
+                        ?? identity.FindFirst(ClaimTypes.Email)?.Value;
+                    var hasEmailClaim = !string.IsNullOrWhiteSpace(emailClaim);
+                    var email = hasEmailClaim ? emailClaim! : $"{sub}@meetmesh.local";
+                    var emailVerified = hasEmailClaim && string.Equals(
+                        identity.FindFirst("email_verified")?.Value,
+                        "true",
+                        StringComparison.OrdinalIgnoreCase);
 
                     var displayName = identity.FindFirst("name")?.Value
                         ?? identity.FindFirst("preferred_username")?.Value
@@ -122,8 +128,22 @@ public static class KeycloakAuthExtensions
                     var db = ctx.HttpContext.RequestServices.GetRequiredService<MeetMeshDbContext>();
                     var clock = ctx.HttpContext.RequestServices.GetRequiredService<IClock>();
 
-                    var user = await UpsertUserAsync(db, clock, sub, email, displayName, ctx.HttpContext.RequestAborted);
-                    identity.AddClaim(new Claim(MeetMeshUserIdClaim, user.Id.ToString()));
+                    try
+                    {
+                        var user = await UpsertUserAsync(
+                            db,
+                            clock,
+                            sub,
+                            email,
+                            displayName,
+                            emailVerified,
+                            ctx.HttpContext.RequestAborted);
+                        identity.AddClaim(new Claim(MeetMeshUserIdClaim, user.Id.ToString()));
+                    }
+                    catch (InvalidOperationException ex)
+                    {
+                        ctx.Fail(ex);
+                    }
                 },
                 OnRedirectToIdentityProvider = ctx =>
                 {
@@ -149,65 +169,117 @@ public static class KeycloakAuthExtensions
         return services;
     }
 
+    public static Task<User> UpsertUserAsync(
+        MeetMeshDbContext db,
+        IClock clock,
+        string keycloakSubject,
+        string email,
+        string displayName,
+        CancellationToken ct = default) =>
+        UpsertUserAsync(db, clock, keycloakSubject, email, displayName, emailVerified: false, ct);
+
     public static async Task<User> UpsertUserAsync(
         MeetMeshDbContext db,
         IClock clock,
         string keycloakSubject,
         string email,
         string displayName,
+        bool emailVerified,
         CancellationToken ct = default)
     {
         var now = clock.GetCurrentInstant();
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        var normalizedDisplayName = string.IsNullOrWhiteSpace(displayName)
+            ? normalizedEmail
+            : displayName.Trim();
+
         var user = await db.Users
             .Include(u => u.Settings)
             .FirstOrDefaultAsync(u => u.KeycloakSubject == keycloakSubject, ct);
 
         if (user is null)
         {
+            var existingByEmail = await db.Users
+                .Include(u => u.Settings)
+                .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+
+            if (existingByEmail is not null)
+            {
+                if (!emailVerified)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot link unverified email '{normalizedEmail}' to an existing account with a different identity subject.");
+                }
+
+                user = existingByEmail;
+            }
+        }
+
+        if (user is null)
+        {
             user = new User
             {
                 KeycloakSubject = keycloakSubject,
-                Email = email,
-                DisplayName = displayName,
+                Email = normalizedEmail,
+                DisplayName = normalizedDisplayName,
                 CreatedAt = now,
-                Settings = new UserSettings
-                {
-                    TimeZoneId = "UTC",
-                    BufferBeforeMinutes = 15,
-                    BufferAfterMinutes = 15,
-                    WeeklyWindows = UserSettings.CreateDefaultWindows(),
-                    UpdatedAt = now
-                }
+                Settings = CreateDefaultSettings(now)
             };
             db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
-            return user;
+
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return user;
+            }
+            catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+            {
+                if (user.Settings is not null)
+                {
+                    db.Entry(user.Settings).State = EntityState.Detached;
+                }
+                db.Entry(user).State = EntityState.Detached;
+
+                user = await db.Users
+                    .Include(u => u.Settings)
+                    .FirstOrDefaultAsync(u => u.KeycloakSubject == keycloakSubject, ct);
+
+                if (user is null && emailVerified)
+                {
+                    user = await db.Users
+                        .Include(u => u.Settings)
+                        .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+                }
+
+                if (user is null)
+                {
+                    throw;
+                }
+            }
         }
 
         var dirty = false;
-        if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(user.KeycloakSubject, keycloakSubject, StringComparison.Ordinal))
         {
-            user.Email = email;
+            user.KeycloakSubject = keycloakSubject;
             dirty = true;
         }
 
-        if (!string.Equals(user.DisplayName, displayName, StringComparison.Ordinal))
+        if (!string.Equals(user.Email, normalizedEmail, StringComparison.Ordinal))
         {
-            user.DisplayName = displayName;
+            user.Email = normalizedEmail;
+            dirty = true;
+        }
+
+        if (!string.Equals(user.DisplayName, normalizedDisplayName, StringComparison.Ordinal))
+        {
+            user.DisplayName = normalizedDisplayName;
             dirty = true;
         }
 
         if (user.Settings is null)
         {
-            user.Settings = new UserSettings
-            {
-                UserId = user.Id,
-                TimeZoneId = "UTC",
-                BufferBeforeMinutes = 15,
-                BufferAfterMinutes = 15,
-                WeeklyWindows = UserSettings.CreateDefaultWindows(),
-                UpdatedAt = now
-            };
+            user.Settings = CreateDefaultSettings(now, user.Id);
             dirty = true;
         }
 
@@ -218,6 +290,20 @@ public static class KeycloakAuthExtensions
 
         return user;
     }
+
+    private static UserSettings CreateDefaultSettings(Instant now, Guid? userId = null) =>
+        new()
+        {
+            UserId = userId ?? Guid.Empty,
+            TimeZoneId = "UTC",
+            BufferBeforeMinutes = 15,
+            BufferAfterMinutes = 15,
+            WeeklyWindows = UserSettings.CreateDefaultWindows(),
+            UpdatedAt = now
+        };
+
+    private static bool IsUniqueConstraintViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 
     internal static void MapKeycloakRoles(ClaimsIdentity identity)
     {

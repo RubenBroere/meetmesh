@@ -1,14 +1,11 @@
 using Hangfire;
 using Hangfire.PostgreSql;
-using MeetMesh.Core.Availability;
-using MeetMesh.Core.Entities;
 using MeetMesh.Core.Options;
 using MeetMesh.SyncWorker.Connectors;
 using MeetMesh.SyncWorker.Jobs;
 using MeetMesh.SyncWorker.Notifications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using NodaTime;
 
 namespace MeetMesh.SyncWorker;
 
@@ -49,27 +46,12 @@ public static class ServiceCollectionExtensions
             client.Timeout = TimeSpan.FromSeconds(10);
         });
 
-        var useMock = configuration.GetValue<bool>($"{MeetMeshOptions.SectionName}:UseMockProviders");
-        if (useMock)
+        services.AddHttpClient<LettuceMeetConnector>(client =>
         {
-            services.AddScoped<IPollConnector>(sp => new MockPollConnector(
-                PollProvider.LettuceMeet,
-                sp.GetRequiredService<IAvailabilityEngine>(),
-                sp.GetRequiredService<IClock>()));
-            services.AddScoped<IPollConnector>(sp => new MockPollConnector(
-                PollProvider.Datumprikker,
-                sp.GetRequiredService<IAvailabilityEngine>(),
-                sp.GetRequiredService<IClock>()));
-        }
-        else
-        {
-            services.AddHttpClient<LettuceMeetConnector>(client =>
-            {
-                client.Timeout = TimeSpan.FromSeconds(20);
-            });
-            services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<LettuceMeetConnector>());
-            services.AddScoped<IPollConnector, DatumprikkerConnector>();
-        }
+            client.Timeout = TimeSpan.FromSeconds(20);
+        });
+        services.AddScoped<IPollConnector>(sp => sp.GetRequiredService<LettuceMeetConnector>());
+        services.AddScoped<IPollConnector, DatumprikkerConnector>();
 
         services.AddScoped<IPollSyncJob, PollSyncJob>();
         services.AddScoped<WebhookRenewalJob>();

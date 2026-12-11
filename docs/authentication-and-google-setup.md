@@ -60,7 +60,6 @@ Each authenticated host connects their own Google account inside the MeetMesh da
 5. Set the environment variables on MeetMesh:
 
 ```env
-MeetMesh__UseMockProviders=false
 MeetMesh__PublicBaseUrl=https://meetmesh.example.com
 Google__ClientId=<your-google-client-id>
 Google__ClientSecret=<your-google-client-secret>
@@ -76,3 +75,17 @@ Google__ClientSecret=<your-google-client-secret>
 
 ### Encrypted Token Storage
 Google OAuth refresh tokens, access tokens, and optional LettuceMeet session tokens are encrypted using ASP.NET Core Data Protection (`MeetMesh.Tokens.v1`) with keys persisted in PostgreSQL (`data_protection_keys`).
+
+---
+
+## 3. Subscribed URL Calendars (iCal / `.ics` / `webcal://`)
+
+Users can subscribe to any external iCalendar feed URL in **Calendars → Subscribed URL Calendars** — either alongside Google Calendar or completely standalone (no Google OAuth required):
+
+- **Supported schemes:** `https://...` and `webcal://...` / `webcals://...` (automatically normalized to `https://`).
+- **Supported sources:** Microsoft Outlook / Office 365 ICS links, Apple iCloud public calendars, Fastmail, Nextcloud, Radicale, and Google Calendar secret `.ics` addresses.
+- **Parsing behavior (`Ical.Net`):**
+  - Expands recurring `VEVENT` rules (`RRULE`) within the poll's date window.
+  - Ignores `STATUS:CANCELLED` and `TRANSP:TRANSPARENT` ("Free") events.
+  - Interprets floating and all-day (`VALUE=DATE`) events in the user's configured IANA timezone.
+- **Security & limits:** Feeds are validated through `OutboundUrlValidator` (blocking loopback, private RFC 1918, CGNAT, and cloud metadata IPs in production unless `MeetMesh__AllowPrivateCalendarFeeds=true`), capped at **5 MB**, and fetched with a 15-second timeout.

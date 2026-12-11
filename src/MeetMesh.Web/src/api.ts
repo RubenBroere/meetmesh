@@ -1,9 +1,9 @@
 import type {
   AuthState,
   CalendarConnectionSummary,
-  MockBusyEventDto,
   MonitoredCalendarDto,
   PollAttemptSummaryDto,
+  SubscribedCalendarDto,
   SyncedPollDto,
   UserSettingsDto,
 } from './types';
@@ -45,7 +45,6 @@ export const api = {
   logout: () => request<{ signedOut?: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   getCalendars: () => request<CalendarConnectionSummary>('/api/calendars'),
-  connectMockCalendar: () => request<{ connected: boolean }>('/api/calendars/connect', { method: 'POST' }),
   refreshCalendars: () => request<MonitoredCalendarDto[]>('/api/calendars/refresh', { method: 'POST' }),
   updateCalendarSelection: (enabledCalendarIds: string[]) =>
     request<MonitoredCalendarDto[]>('/api/calendars/selection', {
@@ -54,6 +53,23 @@ export const api = {
     }),
   renewWatches: () => request<{ renewed: number }>('/api/calendars/watch/renew', { method: 'POST' }),
   disconnectCalendar: () => request<void>('/api/calendars/disconnect', { method: 'DELETE' }),
+
+  createSubscription: (payload: { name: string; feedUrl: string }) =>
+    request<SubscribedCalendarDto>('/api/calendars/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateSubscription: (id: string, payload: { name?: string; isEnabled?: boolean }) =>
+    request<SubscribedCalendarDto>(`/api/calendars/subscriptions/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  syncSubscription: (id: string) =>
+    request<SubscribedCalendarDto>(`/api/calendars/subscriptions/${id}/sync`, {
+      method: 'POST',
+    }),
+  deleteSubscription: (id: string) =>
+    request<void>(`/api/calendars/subscriptions/${id}`, { method: 'DELETE' }),
 
   getPolls: (includeArchived = true) =>
     request<SyncedPollDto[]>(`/api/polls?includeArchived=${includeArchived}`),
@@ -102,20 +118,4 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ webhookUrl }),
     }),
-
-  // Dev/mock endpoints
-  getMockBusyEvents: () => request<MockBusyEventDto[]>('/api/dev/busy-events'),
-  createMockBusyEvent: (payload: {
-    calendarId: string;
-    title: string;
-    startIso: string;
-    endIso: string;
-  }) =>
-    request<MockBusyEventDto>('/api/dev/busy-events', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  deleteMockBusyEvent: (id: string) => request<void>(`/api/dev/busy-events/${id}`, { method: 'DELETE' }),
-  simulateCalendarWebhook: () =>
-    request<{ triggeredPolls: number }>('/api/dev/webhooks/simulate', { method: 'POST' }),
 };

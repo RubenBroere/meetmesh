@@ -48,7 +48,7 @@ public sealed class ProviderRateLimiterRegistry : IDisposable
 
 public sealed class PollSyncJob(
     MeetMeshDbContext db,
-    ICalendarProvider calendarProvider,
+    IBusyIntervalService busyIntervalService,
     IEnumerable<IPollConnector> connectors,
     ITokenProtector tokenProtector,
     IFailureWebhookNotifier failureWebhookNotifier,
@@ -96,7 +96,8 @@ public sealed class PollSyncJob(
         db.PollSyncAttempts.Add(attempt);
         await db.SaveChangesAsync(ct);
 
-        if (poll.User.Connection is null)
+        var hasCalendarSource = await busyIntervalService.HasAnyCalendarSourceAsync(poll.UserId, ct);
+        if (!hasCalendarSource)
         {
             await RecordOutcomeAsync(
                 poll,
@@ -104,7 +105,7 @@ public sealed class PollSyncJob(
                 settings,
                 PollSyncResult.ActionRequired(
                     PollSyncErrorCode.CalendarNotConnected,
-                    "Connect your Google Calendar before syncing external polls."),
+                    "Connect Google Calendar or subscribe to a URL calendar (.ics) before syncing external polls."),
                 ct);
             return;
         }
@@ -149,7 +150,7 @@ public sealed class PollSyncJob(
                 poll,
                 settings,
                 decryptedToken,
-                (window, token) => calendarProvider.GetBusyIntervalsAsync(poll.UserId, window, token));
+                (window, token) => busyIntervalService.GetBusyIntervalsAsync(poll.UserId, window, settings.TimeZoneId, token));
 
             result = await connector.SyncAsync(syncContext, ct);
         }

@@ -22,7 +22,6 @@ interface Props {
   polls: SyncedPollDto[];
   defaultName: string;
   defaultEmail: string;
-  useMockProviders: boolean;
   retryingIds: Set<string>;
   onRetry: (pollId: string) => void;
   onChanged: () => Promise<void>;
@@ -63,7 +62,6 @@ export function PollsPanel({
   polls,
   defaultName,
   defaultEmail,
-  useMockProviders,
   retryingIds,
   onRetry,
   onChanged,
@@ -251,28 +249,6 @@ export function PollsPanel({
               {submitting ? 'Adding…' : 'Add & Sync Poll'}
             </button>
           </div>
-
-          {useMockProviders && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-3 text-xs text-slate-400">
-              <span>Dev test URLs:</span>
-              {[
-                ['LettuceMeet (OK)', 'https://lettucemeet.com/l/team-sync-101'],
-                ['Datumprikker (OK)', 'https://datumprikker.nl/p/dinner-plan-202'],
-                ['Simulate Error', 'https://datumprikker.nl/p/simulate-error-303'],
-                ['Simulate CAPTCHA', 'https://datumprikker.nl/p/simulate-captcha-404'],
-                ['Simulate Expired', 'https://lettucemeet.com/l/simulate-expired-505'],
-              ].map(([label, sample]) => (
-                <button
-                  key={label}
-                  type="button"
-                  onClick={() => setPollUrl(sample)}
-                  className="rounded border border-slate-700 bg-slate-800/80 px-2 py-1 text-slate-300 hover:border-indigo-500/50 hover:text-white"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
 
           {formError && (
             <div className="rounded-lg border border-rose-500/30 bg-rose-950/30 px-3.5 py-2 text-sm text-rose-300">

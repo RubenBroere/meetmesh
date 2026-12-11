@@ -7,7 +7,6 @@ export interface AuthUser {
 
 export interface AuthState {
   authenticated: boolean;
-  useMockProviders: boolean;
   user?: AuthUser;
 }
 
@@ -21,11 +20,23 @@ export interface MonitoredCalendarDto {
   webhookExpiresAt: string | null;
 }
 
+export interface SubscribedCalendarDto {
+  id: string;
+  name: string;
+  feedUrl: string;
+  isEnabled: boolean;
+  lastSyncedAt: string | null;
+  lastEventCount: number;
+  lastError: string | null;
+  createdAt: string;
+}
+
 export interface CalendarConnectionSummary {
   isConnected: boolean;
   googleEmail: string | null;
   connectedAt: string | null;
   calendars: MonitoredCalendarDto[];
+  subscriptions: SubscribedCalendarDto[];
 }
 
 export type PollProvider = 'LettuceMeet' | 'Datumprikker';
@@ -80,12 +91,4 @@ export interface UserSettingsDto {
   weeklyWindows: DailyWorkingWindow[];
   failureWebhookUrl: string | null;
   updatedAt: string;
-}
-
-export interface MockBusyEventDto {
-  id: string;
-  calendarId: string;
-  title: string;
-  start: string;
-  end: string;
 }
